@@ -1,0 +1,70 @@
+<div class="min-h-screen">
+  <header class="border-b border-line/80 bg-panel/70">
+    <div class="mx-auto max-w-5xl px-4 py-5 sm:px-6">
+      <p class="font-display text-sm font-semibold uppercase tracking-[0.14em] text-accent">
+        Guaymas Protein
+      </p>
+      <h1 class="mt-1 text-2xl font-semibold text-ink sm:text-3xl">Checador → ERP</h1>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <label
+        class="inline-flex cursor-pointer items-center justify-center bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-dark"
+      >
+        Subir Excel
+        <input
+          type="file"
+          class="sr-only"
+          accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+          (change)="onFileInput($event)"
+        />
+      </label>
+
+      <button
+        type="button"
+        class="inline-flex items-center justify-center bg-ink px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
+        [disabled]="!hasData() || loading()"
+        (click)="download()"
+      >
+        Descargar Excel ERP
+      </button>
+
+      @if (fileName()) {
+        <span class="truncate text-sm text-ink-soft">{{ fileName() }}</span>
+      }
+    </div>
+
+    @if (error()) {
+      <p class="mt-4 text-sm text-danger">{{ error() }}</p>
+    }
+
+    @if (hasData()) {
+      <div class="mt-8 overflow-x-auto border border-line bg-panel">
+        <table class="min-w-full text-left text-sm">
+          <thead class="border-b border-line bg-surface text-ink-soft">
+            <tr>
+              <th class="px-3 py-2 font-semibold">CVE_EMPL</th>
+              <th class="px-3 py-2 font-semibold">FECHA</th>
+              <th class="px-3 py-2 font-semibold">LUGAR.</th>
+              <th class="px-3 py-2 font-semibold">CVE_SUC</th>
+              <th class="px-3 py-2 font-semibold">TIPO</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of previewRows(); track $index) {
+              <tr class="border-b border-line/70 last:border-0">
+                <td class="px-3 py-2 text-ink">{{ row.CVE_EMPL }}</td>
+                <td class="whitespace-nowrap px-3 py-2 text-ink">{{ row.FECHA }}</td>
+                <td class="px-3 py-2 text-ink-soft">{{ row['LUGAR.'] }}</td>
+                <td class="px-3 py-2 text-ink-soft">{{ row.CVE_SUC }}</td>
+                <td class="px-3 py-2 text-ink">{{ row.TIPO }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </main>
+</div>

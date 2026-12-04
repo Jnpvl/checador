@@ -1,0 +1,48 @@
+# checador
+
+Aplicación Angular para convertir el Excel del checador al formato de asistencia que ocupa el ERP (Guaymas Protein).
+
+## Requisitos
+
+- Node.js 20+ (recomendado)
+- npm
+
+## Cómo correr
+
+```bash
+cd ~/Desktop/checador-guaymasprotein
+npm install
+ng serve
+```
+
+Abre [http://localhost:4200](http://localhost:4200).
+
+También puedes usar `npm start`.
+
+## Cómo usar
+
+1. Sube el Excel del checador (`.xlsx` / `.xls`).
+2. Revisa la vista previa (opcional).
+3. Descarga el Excel ERP.
+
+Si falta un registro de entrada/salida (`--`/vacío), se usa Fecha + Hora de inicio / Hora final del trabajo.
+
+### Columnas del checador (entrada)
+
+Nombre, Apellido, ID, Departamento, Fecha, Horario, Hora de inicio del trabajo, Hora final del trabajo, Primer registro de entrada, Último registro de salida, Horas trabajadas.
+
+### Columnas del Excel ERP (salida)
+
+| Columna   | Valor                       |
+|-----------|-----------------------------|
+| CVE_EMPL  | ID del empleado             |
+| FECHA     | `dd/mm/yyyy hh:mm:ss AM/PM` |
+| LUGAR.    | `GENERAL` (fijo)            |
+| CVE_SUC   | `MAT` (fijo)                |
+| TIPO      | `ENTRADA` o `SALIDA`        |
+
+## Stack
+
+- Angular (standalone)
+- Tailwind CSS
+- SheetJS (`xlsx`)

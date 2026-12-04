@@ -1,0 +1,62 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { ConversionResult, ErpRow, ExcelConverterService } from './excel-converter.service';
+
+@Component({
+  selector: 'app-root',
+  imports: [],
+  templateUrl: './app.html',
+  styleUrl: './app.css',
+})
+export class App {
+  private readonly converter = inject(ExcelConverterService);
+
+  protected readonly fileName = signal<string | null>(null);
+  protected readonly loading = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly result = signal<ConversionResult | null>(null);
+
+  protected readonly rows = computed<ErpRow[]>(() => this.result()?.rows ?? []);
+  protected readonly previewRows = computed(() => this.rows().slice(0, 100));
+  protected readonly hasData = computed(() => this.rows().length > 0);
+
+  protected onFileInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) {
+      void this.processFile(file);
+    }
+    input.value = '';
+  }
+
+  protected download(): void {
+    const data = this.rows();
+    if (!data.length) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    this.converter.downloadErpExcel(data, `erp-asistencia-${stamp}.xlsx`);
+  }
+
+  private async processFile(file: File): Promise<void> {
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls')) {
+      this.error.set('Archivo no válido.');
+      return;
+    }
+
+    this.loading.set(true);
+    this.error.set(null);
+    this.fileName.set(file.name);
+
+    try {
+      const converted = await this.converter.parseFile(file);
+      this.result.set(converted);
+      if (!converted.rows.length) {
+        this.error.set('Sin filas para exportar.');
+      }
+    } catch {
+      this.result.set(null);
+      this.error.set('No se pudo leer el archivo.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+}
