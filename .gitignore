@@ -6,6 +6,12 @@
 /out-tsc
 /bazel-out
 
+# Generated ERP test exports
+/erp-asistencia-prueba.xlsx
+/erp-asistencia-prueba.xls
+/erp-asistencia-*.xlsx
+/erp-asistencia-*.xls
+
 # Node
 /node_modules
 npm-debug.log

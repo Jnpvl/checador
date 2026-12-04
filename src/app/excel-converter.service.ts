@@ -3,11 +3,16 @@ import * as XLSX from 'xlsx';
 
 export interface ErpRow {
   CVE_EMPL: string;
+  /** Display/export pattern: dd/mm/yyyy hh:mm:ss AM/PM */
   FECHA: string;
-  'LUGAR.': string;
+  LUGAR: string;
   CVE_SUC: string;
   TIPO: 'ENTRADA' | 'SALIDA';
 }
+
+const ERP_HEADERS = ['CVE_EMPL', 'FECHA', 'LUGAR', 'CVE_SUC', 'TIPO'] as const;
+const FECHA_EXCEL_FORMAT = 'dd/mm/yyyy hh:mm:ss AM/PM';
+const LEN = { CVE_EMPL: 10, LUGAR: 10, CVE_SUC: 3, TIPO: 10 } as const;
 
 export interface ConversionIssue {
   rowNumber: number;
@@ -173,13 +178,7 @@ export class ExcelConverterService {
         this.normalizeToErpFecha(horaFinal, fechaFallback);
 
       if (entradaFecha) {
-        rows.push({
-          CVE_EMPL: employeeId,
-          FECHA: entradaFecha,
-          'LUGAR.': FIXED_LUGAR,
-          CVE_SUC: FIXED_SUC,
-          TIPO: 'ENTRADA',
-        });
+        rows.push(this.buildErpRow(employeeId, entradaFecha, 'ENTRADA'));
       } else {
         issues.push({
           rowNumber,
@@ -191,13 +190,7 @@ export class ExcelConverterService {
       }
 
       if (salidaFecha) {
-        rows.push({
-          CVE_EMPL: employeeId,
-          FECHA: salidaFecha,
-          'LUGAR.': FIXED_LUGAR,
-          CVE_SUC: FIXED_SUC,
-          TIPO: 'SALIDA',
-        });
+        rows.push(this.buildErpRow(employeeId, salidaFecha, 'SALIDA'));
       } else {
         issues.push({
           rowNumber,
@@ -216,11 +209,85 @@ export class ExcelConverterService {
     };
   }
 
-  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xlsx'): void {
-    const worksheet = XLSX.utils.json_to_sheet(rows, {
-      header: ['CVE_EMPL', 'FECHA', 'LUGAR.', 'CVE_SUC', 'TIPO'],
+  private buildErpRow(
+    employeeId: string,
+    fecha: string,
+    tipo: 'ENTRADA' | 'SALIDA',
+  ): ErpRow {
+    return {
+      CVE_EMPL: this.clip(employeeId, LEN.CVE_EMPL),
+      FECHA: fecha,
+      LUGAR: this.clip(FIXED_LUGAR, LEN.LUGAR),
+      CVE_SUC: this.clip(FIXED_SUC, LEN.CVE_SUC),
+      TIPO: this.clip(tipo, LEN.TIPO) as 'ENTRADA' | 'SALIDA',
+    };
+  }
+
+  private clip(value: string, max: number): string {
+    return String(value ?? '').trim().slice(0, max);
+  }
+
+  /**
+   * ERP "Importación de accesos":
+   * CVE_EMPL (C10), FECHA (Fecha), LUGAR (C10), CVE_SUC (C3), TIPO (C10)
+   * FECHA as Excel date cell with display dd/mm/yyyy hh:mm:ss AM/PM.
+   */
+  buildErpWorkbook(rows: ErpRow[]): XLSX.WorkBook {
+    const worksheet: XLSX.WorkSheet = {};
+    const headers = [...ERP_HEADERS];
+
+    headers.forEach((header, c) => {
+      const addr = XLSX.utils.encode_cell({ r: 0, c });
+      worksheet[addr] = { t: 's', v: header, z: '@' };
     });
 
+    rows.forEach((row, index) => {
+      const r = index + 1;
+      const fechaDate = this.parseErpFechaDisplay(row.FECHA);
+
+      worksheet[XLSX.utils.encode_cell({ r, c: 0 })] = {
+        t: 's',
+        v: this.clip(row.CVE_EMPL, LEN.CVE_EMPL),
+        z: '@',
+      };
+
+      if (fechaDate) {
+        // Excel date as serial (local wall-clock → avoids UTC shift) + display format
+        worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = {
+          t: 'n',
+          v: this.toExcelSerialLocal(fechaDate),
+          z: FECHA_EXCEL_FORMAT,
+        };
+      } else {
+        // Fallback: keep literal text pattern if parse fails
+        worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = {
+          t: 's',
+          v: String(row.FECHA ?? ''),
+          z: '@',
+        };
+      }
+
+      worksheet[XLSX.utils.encode_cell({ r, c: 2 })] = {
+        t: 's',
+        v: this.clip(row.LUGAR || FIXED_LUGAR, LEN.LUGAR),
+        z: '@',
+      };
+      worksheet[XLSX.utils.encode_cell({ r, c: 3 })] = {
+        t: 's',
+        v: this.clip(row.CVE_SUC || FIXED_SUC, LEN.CVE_SUC),
+        z: '@',
+      };
+      worksheet[XLSX.utils.encode_cell({ r, c: 4 })] = {
+        t: 's',
+        v: this.clip(row.TIPO, LEN.TIPO),
+        z: '@',
+      };
+    });
+
+    worksheet['!ref'] = XLSX.utils.encode_range({
+      s: { r: 0, c: 0 },
+      e: { r: rows.length, c: headers.length - 1 },
+    });
     worksheet['!cols'] = [
       { wch: 12 },
       { wch: 26 },
@@ -230,8 +297,56 @@ export class ExcelConverterService {
     ];
 
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'ERP');
-    XLSX.writeFile(workbook, filename);
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
+    return workbook;
+  }
+
+  /** Parses display FECHA `dd/mm/yyyy hh:mm:ss AM/PM` back to Date for Excel cells. */
+  private parseErpFechaDisplay(value: string): Date | null {
+    const match = String(value)
+      .trim()
+      .match(
+        /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)$/i,
+      );
+    if (!match) return null;
+
+    const day = Number(match[1]);
+    const month = Number(match[2]);
+    const year = Number(match[3]);
+    let hour = Number(match[4]);
+    const minute = Number(match[5]);
+    const second = Number(match[6]);
+    const ampm = match[7].toUpperCase();
+    if (ampm === 'PM' && hour < 12) hour += 12;
+    if (ampm === 'AM' && hour === 12) hour = 0;
+    const date = new Date(year, month - 1, day, hour, minute, second);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  /** Excel serial from local Y-M-D h:m:s (timezone-safe for wall-clock times). */
+  private toExcelSerialLocal(date: Date): number {
+    const y = date.getFullYear();
+    const m = date.getMonth();
+    const d = date.getDate();
+    const hh = date.getHours();
+    const mm = date.getMinutes();
+    const ss = date.getSeconds();
+    const asUtc = Date.UTC(y, m, d, hh, mm, ss);
+    const excelEpoch = Date.UTC(1899, 11, 30, 0, 0, 0);
+    return (asUtc - excelEpoch) / 86400000;
+  }
+
+  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xlsx'): void {
+    const workbook = this.buildErpWorkbook(rows);
+    const lower = filename.toLowerCase();
+    const bookType: XLSX.BookType =
+      lower.endsWith('.xls') && !lower.endsWith('.xlsx') ? 'xls' : 'xlsx';
+
+    XLSX.writeFile(workbook, filename, {
+      bookType,
+      bookSST: true,
+      compression: true,
+    });
   }
 
   private mapRowHeaders(raw: Record<string, unknown>): Record<string, unknown> {

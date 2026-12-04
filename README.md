@@ -33,13 +33,13 @@ Nombre, Apellido, ID, Departamento, Fecha, Horario, Hora de inicio del trabajo, 
 
 ### Columnas del Excel ERP (salida)
 
-| Columna   | Valor                       |
-|-----------|-----------------------------|
-| CVE_EMPL  | ID del empleado             |
-| FECHA     | `dd/mm/yyyy hh:mm:ss AM/PM` |
-| LUGAR.    | `GENERAL` (fijo)            |
-| CVE_SUC   | `MAT` (fijo)                |
-| TIPO      | `ENTRADA` o `SALIDA`        |
+| Columna  | Tipo ERP     | Valor                       |
+|----------|--------------|-----------------------------|
+| CVE_EMPL | Caracter 10  | ID del empleado             |
+| FECHA    | Fecha        | `dd/mm/yyyy hh:mm:ss AM/PM` |
+| LUGAR    | Caracter 10  | `GENERAL` (fijo)            |
+| CVE_SUC  | Caracter 3   | `MAT` (fijo)                |
+| TIPO     | Caracter 10  | `ENTRADA` o `SALIDA`        |
 
 ## Stack
 
