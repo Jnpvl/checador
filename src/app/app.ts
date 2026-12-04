@@ -32,7 +32,7 @@ export class App {
     const data = this.rows();
     if (!data.length) return;
     const stamp = new Date().toISOString().slice(0, 10);
-    // .xls (BIFF8) suele importar mejor en ERP/ASPEL clásicos; también sirve .xlsx
+    // .xls en BIFF5 (Excel 5.0/95) para importación ERP legacy
     this.converter.downloadErpExcel(data, `erp-asistencia-${stamp}.xls`);
   }
 

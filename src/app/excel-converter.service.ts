@@ -336,16 +336,17 @@ export class ExcelConverterService {
     return (asUtc - excelEpoch) / 86400000;
   }
 
-  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xlsx'): void {
+  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xls'): void {
     const workbook = this.buildErpWorkbook(rows);
     const lower = filename.toLowerCase();
     const bookType: XLSX.BookType =
-      lower.endsWith('.xls') && !lower.endsWith('.xlsx') ? 'xls' : 'xlsx';
+      lower.endsWith('.xls') && !lower.endsWith('.xlsx') ? 'biff5' : 'xlsx';
 
     XLSX.writeFile(workbook, filename, {
       bookType,
-      bookSST: true,
-      compression: true,
+      // BIFF5 can corrupt with SST; keep SST only for OOXML targets.
+      bookSST: bookType !== 'biff5',
+      compression: bookType !== 'biff5',
     });
   }
 

@@ -80,7 +80,7 @@ async function main() {
     bookSST: true,
     compression: true,
   });
-  XLSX.writeFile(workbook, outXls, { bookType: 'xls', bookSST: true });
+  XLSX.writeFile(workbook, outXls, { bookType: 'biff5' });
   XLSX.writeFile(workbook, outProject, {
     bookType: 'xlsx',
     bookSST: true,
@@ -89,7 +89,7 @@ async function main() {
 
   inspectWorkbook('NEW xlsx', outXlsx);
   peekZip('NEW', outXlsx);
-  inspectWorkbook('NEW xls', outXls);
+  console.log('Generated BIFF5 xls at:', outXls);
 
   // Compare with previously generated OLD if present
   const oldPath = path.join(desktop, 'erp-asistencia-OLD-inspect.xlsx');
