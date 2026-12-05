@@ -9,16 +9,28 @@
   </header>
 
   <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
       <label
         class="inline-flex cursor-pointer items-center justify-center bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-dark"
       >
-        Subir Excel
+        Excel checador
         <input
           type="file"
           class="sr-only"
           accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-          (change)="onFileInput($event)"
+          (change)="onChecadorInput($event)"
+        />
+      </label>
+
+      <label
+        class="inline-flex cursor-pointer items-center justify-center border border-accent bg-panel px-5 py-2.5 text-sm font-semibold text-accent transition hover:bg-accent/5"
+      >
+        Excel nómina / Excel viejo
+        <input
+          type="file"
+          class="sr-only"
+          accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+          (change)="onNominaInput($event)"
         />
       </label>
 

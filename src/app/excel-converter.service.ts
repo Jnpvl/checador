@@ -58,23 +58,25 @@ const HEADER_ALIASES: Record<string, string[]> = {
   horasTrabajadas: ['horas trabajadas', 'horas'],
 };
 
+const MONTHS_ES: Record<string, number> = {
+  ene: 1,
+  feb: 2,
+  mar: 3,
+  abr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  ago: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dic: 12,
+};
+
 @Injectable({ providedIn: 'root' })
 export class ExcelConverterService {
   async parseFile(file: File): Promise<ConversionResult> {
-    const buffer = await file.arrayBuffer();
-    const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
-    const sheetName = workbook.SheetNames[0];
-    if (!sheetName) {
-      throw new Error('El archivo no contiene hojas.');
-    }
-
-    const sheet = workbook.Sheets[sheetName];
-    const matrix = XLSX.utils.sheet_to_json<(string | number | Date | boolean | null)[]>(sheet, {
-      header: 1,
-      defval: '',
-      raw: true,
-    });
-
+    const matrix = await this.readSheetMatrix(file);
     const { headers, dataRows, headerRowIndex } = this.extractTable(matrix);
     if (!headers.length || !dataRows.length) {
       throw new Error(
@@ -93,6 +95,177 @@ export class ExcelConverterService {
     });
 
     return this.convertRows(rawRows, headerRowIndex + 2);
+  }
+
+  /**
+   * Legacy payroll / "nómina" weekly export:
+   * EMP row: col3=empleado (CVE_EMPL), col4=nombre
+   * DAY row: col4=`Mi 25-Nov-26`, col5=Ent., col8=Sal.
+   */
+  async parseNominaFile(file: File): Promise<ConversionResult> {
+    // cellDates:false keeps Ent./Sal. as Excel time serials (fractions of day)
+    const matrix = await this.readSheetMatrix(file, false);
+    return this.convertNominaMatrix(matrix);
+  }
+
+  private async readSheetMatrix(
+    file: File,
+    cellDates = true,
+  ): Promise<(string | number | Date | boolean | null)[][]> {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: 'array', cellDates });
+    const sheetName = workbook.SheetNames[0];
+    if (!sheetName) {
+      throw new Error('El archivo no contiene hojas.');
+    }
+    const sheet = workbook.Sheets[sheetName];
+    return XLSX.utils.sheet_to_json<(string | number | Date | boolean | null)[]>(sheet, {
+      header: 1,
+      defval: '',
+      raw: true,
+    });
+  }
+
+  convertNominaMatrix(
+    matrix: (string | number | Date | boolean | null)[][],
+  ): ConversionResult {
+    const rows: ErpRow[] = [];
+    const issues: ConversionIssue[] = [];
+    let currentEmpId = '';
+    let currentEmpName = '';
+    let sourceDays = 0;
+
+    matrix.forEach((raw, index) => {
+      const rowNumber = index + 1;
+      const cells = raw ?? [];
+      const c0 = this.cellPlainText(cells[0]);
+      const c3 = this.cellPlainText(cells[3]);
+      const c4 = this.cellPlainText(cells[4]);
+      const entRaw = cells[5];
+      const salRaw = cells[8];
+
+      if (this.isNominaEmployeeRow(c0, c3, c4)) {
+        currentEmpId = c3;
+        currentEmpName = c4;
+        return;
+      }
+
+      const dayDate = this.parseNominaDayLabel(c4);
+      if (!dayDate) return;
+
+      const ent = this.parseNominaTime(entRaw);
+      const sal = this.parseNominaTime(salRaw);
+      // Descanso / permiso / vacaciones sin punch: omitir
+      if (!ent && !sal) return;
+
+      sourceDays += 1;
+      if (!currentEmpId) {
+        issues.push({
+          rowNumber,
+          employeeId: '',
+          employeeName: currentEmpName || '(sin empleado)',
+          message: 'Día con horario sin empleado activo; omitido.',
+        });
+        return;
+      }
+
+      if (ent) {
+        const entrada = this.combineNominaDateTime(dayDate, ent);
+        rows.push(this.buildErpRow(currentEmpId, this.formatErpFecha(entrada), 'ENTRADA'));
+      }
+
+      if (sal) {
+        let salidaBase = new Date(dayDate.getTime());
+        // Turno nocturno: salida más temprano que entrada → día siguiente
+        if (ent && sal.h * 60 + sal.m < ent.h * 60 + ent.m) {
+          salidaBase.setDate(salidaBase.getDate() + 1);
+        }
+        const salida = this.combineNominaDateTime(salidaBase, sal);
+        rows.push(this.buildErpRow(currentEmpId, this.formatErpFecha(salida), 'SALIDA'));
+      }
+    });
+
+    if (!rows.length) {
+      throw new Error('No se encontraron días con entrada/salida en el Excel de nómina.');
+    }
+
+    return {
+      rows,
+      issues,
+      sourceRowCount: sourceDays,
+    };
+  }
+
+  private cellPlainText(value: unknown): string {
+    if (value == null || value === '') return '';
+    if (value instanceof Date) return '';
+    return String(value).trim();
+  }
+
+  private isNominaEmployeeRow(c0: string, c3: string, c4: string): boolean {
+    return /^\d+$/.test(c0) && /^\d+$/.test(c3) && !!c4 && !this.parseNominaDayLabel(c4);
+  }
+
+  /** Parses labels like `Mi 25-Nov-26`. */
+  private parseNominaDayLabel(value: string): Date | null {
+    const match = String(value)
+      .trim()
+      .match(/^[A-Za-zÁÉÍÓÚáéíóú]{2}\s+(\d{1,2})-([A-Za-z]{3})-(\d{2})$/);
+    if (!match) return null;
+    const day = Number(match[1]);
+    const month = MONTHS_ES[match[2].toLowerCase()];
+    let year = Number(match[3]);
+    if (!month) return null;
+    if (year < 100) year += 2000;
+    const date = new Date(year, month - 1, day, 0, 0, 0);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  /** Accepts `8:34`, Excel time serial (0–1), or Date. */
+  private parseNominaTime(value: unknown): { h: number; m: number; s: number } | null {
+    if (value == null || value === '') return null;
+
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      // Excel time-of-day serial (fraction of day). Ignore whole-day part if present.
+      const fraction = value % 1;
+      const totalSeconds = Math.round(fraction * 24 * 60 * 60);
+      const h = Math.floor(totalSeconds / 3600) % 24;
+      const m = Math.floor((totalSeconds % 3600) / 60);
+      const s = totalSeconds % 60;
+      return { h, m, s };
+    }
+
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      return {
+        h: value.getHours(),
+        m: value.getMinutes(),
+        s: value.getSeconds(),
+      };
+    }
+
+    const match = String(value)
+      .trim()
+      .match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (!match) return null;
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    const s = match[3] != null ? Number(match[3]) : 0;
+    if (h > 23 || m > 59) return null;
+    return { h, m, s };
+  }
+
+  private combineNominaDateTime(
+    base: Date,
+    time: { h: number; m: number; s: number },
+  ): Date {
+    return new Date(
+      base.getFullYear(),
+      base.getMonth(),
+      base.getDate(),
+      time.h,
+      time.m,
+      time.s || 0,
+    );
   }
 
   /**

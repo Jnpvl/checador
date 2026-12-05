@@ -1,6 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { ConversionResult, ErpRow, ExcelConverterService } from './excel-converter.service';
 
+type ImportKind = 'checador' | 'nomina';
+
 @Component({
   selector: 'app-root',
   imports: [],
@@ -19,13 +21,12 @@ export class App {
   protected readonly previewRows = computed(() => this.rows().slice(0, 100));
   protected readonly hasData = computed(() => this.rows().length > 0);
 
-  protected onFileInput(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (file) {
-      void this.processFile(file);
-    }
-    input.value = '';
+  protected onChecadorInput(event: Event): void {
+    this.onFileInput(event, 'checador');
+  }
+
+  protected onNominaInput(event: Event): void {
+    this.onFileInput(event, 'nomina');
   }
 
   protected download(): void {
@@ -36,7 +37,16 @@ export class App {
     this.converter.downloadErpExcel(data, `erp-asistencia-${stamp}.xls`);
   }
 
-  private async processFile(file: File): Promise<void> {
+  private onFileInput(event: Event, kind: ImportKind): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) {
+      void this.processFile(file, kind);
+    }
+    input.value = '';
+  }
+
+  private async processFile(file: File, kind: ImportKind): Promise<void> {
     const lower = file.name.toLowerCase();
     if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls')) {
       this.error.set('Archivo no válido.');
@@ -48,7 +58,10 @@ export class App {
     this.fileName.set(file.name);
 
     try {
-      const converted = await this.converter.parseFile(file);
+      const converted =
+        kind === 'nomina'
+          ? await this.converter.parseNominaFile(file)
+          : await this.converter.parseFile(file);
       this.result.set(converted);
       if (!converted.rows.length) {
         this.error.set('Sin filas para exportar.');

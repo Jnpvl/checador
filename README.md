@@ -21,11 +21,13 @@ También puedes usar `npm start`.
 
 ## Cómo usar
 
-1. Sube el Excel del checador (`.xlsx` / `.xls`).
+1. Elige el tipo de archivo:
+   - **Excel checador** — export del reloj (Primero en entrar…).
+   - **Excel nómina / Excel viejo** — reporte semanal de nómina (filas por empleado/día).
 2. Revisa la vista previa (opcional).
-3. Descarga el Excel ERP.
+3. Descarga el Excel ERP (`.xls` BIFF5 / Excel 5.0/95).
 
-Si falta un registro de entrada/salida (`--`/vacío), se usa Fecha + Hora de inicio / Hora final del trabajo.
+En el checador, si falta un registro (`--`/vacío), se usa Fecha + Hora de inicio / Hora final del trabajo.
 
 ### Columnas del checador (entrada)
 
