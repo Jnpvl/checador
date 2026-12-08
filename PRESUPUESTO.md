@@ -13,7 +13,7 @@ Aplicación web para convertir el Excel del checador (o nómina / Excel viejo) a
 **Flujo:**
 1. Subir Excel de origen (checador o nómina)
 2. Revisar vista previa (opcional)
-3. Descargar Excel ERP listo para importar (`.xlsx`)
+3. Descargar Excel ERP listo para importar (`.xls` Excel 5.0/95)
 
 **Columnas de salida ERP:** CVE_EMPL, FECHA, LUGAR, CVE_SUC, TIPO (ENTRADA / SALIDA)
 

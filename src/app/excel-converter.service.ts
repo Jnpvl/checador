@@ -515,15 +515,17 @@ export class ExcelConverterService {
     return (asUtc - excelEpoch) / 86400000;
   }
 
-  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xlsx'): void {
+  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xls'): void {
     const workbook = this.buildErpWorkbook(rows);
     const lower = filename.toLowerCase();
+    // .xls → Excel 5.0/95 (BIFF5); .xlsx → OOXML
     const bookType: XLSX.BookType =
-      lower.endsWith('.xls') && !lower.endsWith('.xlsx') ? 'biff8' : 'xlsx';
+      lower.endsWith('.xls') && !lower.endsWith('.xlsx') ? 'biff5' : 'xlsx';
 
     XLSX.writeFile(workbook, filename, {
       bookType,
-      bookSST: true,
+      // BIFF5 can corrupt with SST; keep SST only for OOXML.
+      bookSST: bookType !== 'biff5',
       compression: bookType === 'xlsx',
     });
   }

@@ -25,7 +25,7 @@ También puedes usar `npm start`.
    - **Excel checador** — export del reloj (Primero en entrar…).
    - **Excel nómina / Excel viejo** — reporte semanal de nómina (filas por empleado/día).
 2. Revisa la vista previa (opcional).
-3. Descarga el Excel ERP (`.xlsx` Excel 2007+).
+3. Descarga el Excel ERP (`.xls` Excel 5.0/95).
 
 En el checador, si falta un registro (`--`/vacío), se usa Fecha + Hora de inicio / Hora final del trabajo.
 
