@@ -11,7 +11,7 @@ export interface ErpRow {
 }
 
 const ERP_HEADERS = ['CVE_EMPL', 'FECHA', 'LUGAR', 'CVE_SUC', 'TIPO'] as const;
-/** English (US) locale so Excel shows AM/PM even when UI is Spanish. */
+/** Date cell + English locale so display stays AM/PM (not a.m./p.m.). */
 const FECHA_EXCEL_FORMAT = '[$-409]dd/mm/yyyy hh:mm:ss AM/PM';
 const LEN = { CVE_EMPL: 10, LUGAR: 10, CVE_SUC: 3, TIPO: 10 } as const;
 
@@ -412,7 +412,8 @@ export class ExcelConverterService {
   /**
    * ERP "Importación de accesos":
    * CVE_EMPL (C10), FECHA (Fecha), LUGAR (C10), CVE_SUC (C3), TIPO (C10)
-   * FECHA as Excel date + English locale format so AM/PM stays AM/PM.
+   * FECHA = Excel date cell with display dd/mm/yyyy hh:mm:ss AM/PM.
+   * (Apostrophe ' would force TEXT — incompatible with tipo Fecha.)
    */
   buildErpWorkbook(rows: ErpRow[]): XLSX.WorkBook {
     const worksheet: XLSX.WorkSheet = {};
