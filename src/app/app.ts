@@ -33,8 +33,8 @@ export class App {
     const data = this.rows();
     if (!data.length) return;
     const stamp = new Date().toISOString().slice(0, 10);
-    // .xls en BIFF5 (Excel 5.0/95) para importación ERP legacy
-    this.converter.downloadErpExcel(data, `erp-asistencia-${stamp}.xls`);
+    // .xlsx (Excel 2007+) — mismo formato que el ERP acepta
+    this.converter.downloadErpExcel(data, `erp-asistencia-${stamp}.xlsx`);
   }
 
   private onFileInput(event: Event, kind: ImportKind): void {
