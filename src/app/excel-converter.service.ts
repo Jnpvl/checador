@@ -11,8 +11,6 @@ export interface ErpRow {
 }
 
 const ERP_HEADERS = ['CVE_EMPL', 'FECHA', 'LUGAR', 'CVE_SUC', 'TIPO'] as const;
-/** Date cell + English locale so display stays AM/PM (not a.m./p.m.). */
-const FECHA_EXCEL_FORMAT = '[$-409]dd/mm/yyyy hh:mm:ss AM/PM';
 const LEN = { CVE_EMPL: 10, LUGAR: 10, CVE_SUC: 3, TIPO: 10 } as const;
 
 export interface ConversionIssue {
@@ -411,9 +409,10 @@ export class ExcelConverterService {
 
   /**
    * ERP "Importación de accesos":
-   * CVE_EMPL (C10), FECHA (Fecha), LUGAR (C10), CVE_SUC (C3), TIPO (C10)
-   * FECHA = Excel date cell with display dd/mm/yyyy hh:mm:ss AM/PM.
-   * (Apostrophe ' would force TEXT — incompatible with tipo Fecha.)
+   * CVE_EMPL (C10), FECHA, LUGAR (C10), CVE_SUC (C3), TIPO (C10)
+   *
+   * FECHA must be TEXT `dd/mm/yyyy hh:mm:ss AM/PM` (not Excel date serial).
+   * If written as number, the ERP shows values like 46351.356944 and rejects them.
    */
   buildErpWorkbook(rows: ErpRow[]): XLSX.WorkBook {
     const worksheet: XLSX.WorkSheet = {};
@@ -426,7 +425,6 @@ export class ExcelConverterService {
 
     rows.forEach((row, index) => {
       const r = index + 1;
-      const fechaDate = this.parseErpFechaDisplay(row.FECHA);
 
       worksheet[XLSX.utils.encode_cell({ r, c: 0 })] = {
         t: 's',
@@ -434,19 +432,12 @@ export class ExcelConverterService {
         z: '@',
       };
 
-      if (fechaDate) {
-        worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = {
-          t: 'n',
-          v: this.toExcelSerialLocal(fechaDate),
-          z: FECHA_EXCEL_FORMAT,
-        };
-      } else {
-        worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = {
-          t: 's',
-          v: this.cleanText(row.FECHA),
-          z: '@',
-        };
-      }
+      // Text (Excel "@" = same idea as leading '). ERP reads the literal string.
+      worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = {
+        t: 's',
+        v: this.cleanText(row.FECHA),
+        z: '@',
+      };
 
       worksheet[XLSX.utils.encode_cell({ r, c: 2 })] = {
         t: 's',
@@ -480,39 +471,6 @@ export class ExcelConverterService {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
     return workbook;
-  }
-
-  /** Parses display FECHA `dd/mm/yyyy hh:mm:ss AM/PM` back to Date for Excel cells. */
-  private parseErpFechaDisplay(value: string): Date | null {
-    const match = this.cleanText(value).match(
-      /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)$/i,
-    );
-    if (!match) return null;
-
-    const day = Number(match[1]);
-    const month = Number(match[2]);
-    const year = Number(match[3]);
-    let hour = Number(match[4]);
-    const minute = Number(match[5]);
-    const second = Number(match[6]);
-    const ampm = match[7].toUpperCase();
-    if (ampm === 'PM' && hour < 12) hour += 12;
-    if (ampm === 'AM' && hour === 12) hour = 0;
-    const date = new Date(year, month - 1, day, hour, minute, second);
-    return Number.isNaN(date.getTime()) ? null : date;
-  }
-
-  /** Excel serial from local Y-M-D h:m:s (timezone-safe for wall-clock times). */
-  private toExcelSerialLocal(date: Date): number {
-    const y = date.getFullYear();
-    const m = date.getMonth();
-    const d = date.getDate();
-    const hh = date.getHours();
-    const mm = date.getMinutes();
-    const ss = date.getSeconds();
-    const asUtc = Date.UTC(y, m, d, hh, mm, ss);
-    const excelEpoch = Date.UTC(1899, 11, 30, 0, 0, 0);
-    return (asUtc - excelEpoch) / 86400000;
   }
 
   downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xls'): void {
