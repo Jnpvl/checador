@@ -4,13 +4,17 @@
 @theme {
   --font-display: "Outfit", sans-serif;
   --font-body: "Source Sans 3", sans-serif;
-  --color-ink: #12263a;
-  --color-ink-soft: #3a5168;
-  --color-surface: #f3f6f8;
+  --color-ink: #111111;
+  --color-ink-soft: #4a4a4a;
+  --color-surface: #f5f5f7;
   --color-panel: #ffffff;
-  --color-line: #d5dee7;
-  --color-accent: #0f6e63;
-  --color-accent-dark: #0a534b;
+  --color-line: #d8d8de;
+  --color-brand-red: #e41e26;
+  --color-brand-red-dark: #c41820;
+  --color-brand-blue: #2e3192;
+  --color-brand-blue-dark: #232576;
+  --color-accent: #e41e26;
+  --color-accent-dark: #c41820;
   --color-warn: #9a5b12;
   --color-warn-bg: #fff4e5;
   --color-danger: #9b2c2c;
@@ -28,9 +32,9 @@
     font-family: var(--font-body);
     color: var(--color-ink);
     background:
-      radial-gradient(ellipse 90% 55% at 10% -10%, #d9ebe8 0%, transparent 55%),
-      radial-gradient(ellipse 70% 45% at 100% 0%, #dce6f0 0%, transparent 50%),
-      linear-gradient(180deg, #eef3f6 0%, #f7f9fb 40%, #f3f6f8 100%);
+      radial-gradient(ellipse 85% 50% at 0% -5%, rgba(228, 30, 38, 0.08) 0%, transparent 55%),
+      radial-gradient(ellipse 70% 45% at 100% 0%, rgba(46, 49, 146, 0.1) 0%, transparent 50%),
+      linear-gradient(180deg, #f7f7f9 0%, #f3f3f5 45%, #efeff2 100%);
   }
 
   h1,

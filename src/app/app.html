@@ -1,17 +1,31 @@
 <div class="min-h-screen">
-  <header class="border-b border-line/80 bg-panel/70">
-    <div class="mx-auto max-w-5xl px-4 py-5 sm:px-6">
-      <p class="font-display text-sm font-semibold uppercase tracking-[0.14em] text-accent">
-        Guaymas Protein
-      </p>
-      <h1 class="mt-1 text-2xl font-semibold text-ink sm:text-3xl">Checador → ERP</h1>
+  <header class="border-b border-black bg-black text-white">
+    <div class="mx-auto flex max-w-5xl items-center gap-4 px-4 py-4 sm:px-6">
+      <img
+        src="assets/gpc-logo-full.png"
+        alt="Guaymas Protein Company"
+        class="h-10 w-auto sm:h-12"
+        width="220"
+        height="110"
+      />
+      <div class="min-w-0 border-l border-white/25 pl-4">
+        <p class="font-display text-xs font-semibold uppercase tracking-[0.14em] text-white/70">
+          Guaymas Protein Company
+        </p>
+        <h1 class="mt-0.5 text-xl font-semibold text-white sm:text-2xl">Checador → ERP</h1>
+      </div>
     </div>
   </header>
 
   <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
       <label
-        class="inline-flex cursor-pointer items-center justify-center bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-dark"
+        [class]="
+          'inline-flex cursor-pointer items-center justify-center px-5 py-2.5 text-sm font-semibold text-white transition ' +
+          (activeImport() === 'checador'
+            ? 'bg-brand-red ring-2 ring-brand-blue ring-offset-2 hover:bg-brand-red-dark'
+            : 'bg-brand-red hover:bg-brand-red-dark')
+        "
       >
         Excel checador
         <input
@@ -23,7 +37,12 @@
       </label>
 
       <label
-        class="inline-flex cursor-pointer items-center justify-center border border-accent bg-panel px-5 py-2.5 text-sm font-semibold text-accent transition hover:bg-accent/5"
+        [class]="
+          'inline-flex cursor-pointer items-center justify-center border border-brand-blue px-5 py-2.5 text-sm font-semibold transition ' +
+          (activeImport() === 'nomina'
+            ? 'bg-brand-blue text-white hover:bg-brand-blue-dark'
+            : 'bg-panel text-brand-blue hover:bg-brand-blue/5')
+        "
       >
         Excel nómina / Excel viejo
         <input
@@ -55,7 +74,7 @@
     @if (hasData()) {
       <div class="mt-8 overflow-x-auto border border-line bg-panel">
         <table class="min-w-full text-left text-sm">
-          <thead class="border-b border-line bg-surface text-ink-soft">
+          <thead class="border-b border-brand-blue/30 bg-brand-blue text-white">
             <tr>
               <th class="px-3 py-2 font-semibold">CVE_EMPL</th>
               <th class="px-3 py-2 font-semibold">FECHA</th>
