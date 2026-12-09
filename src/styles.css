@@ -4,11 +4,11 @@
 @theme {
   --font-display: "Outfit", sans-serif;
   --font-body: "Source Sans 3", sans-serif;
-  --color-ink: #111111;
-  --color-ink-soft: #4a4a4a;
-  --color-surface: #f5f5f7;
+  --color-ink: #101010;
+  --color-ink-soft: #5b5b63;
+  --color-surface: #f4f4f6;
   --color-panel: #ffffff;
-  --color-line: #d8d8de;
+  --color-line: #e2e2e8;
   --color-brand-red: #e41e26;
   --color-brand-red-dark: #c41820;
   --color-brand-blue: #2e3192;
@@ -31,10 +31,7 @@
     margin: 0;
     font-family: var(--font-body);
     color: var(--color-ink);
-    background:
-      radial-gradient(ellipse 85% 50% at 0% -5%, rgba(228, 30, 38, 0.08) 0%, transparent 55%),
-      radial-gradient(ellipse 70% 45% at 100% 0%, rgba(46, 49, 146, 0.1) 0%, transparent 50%),
-      linear-gradient(180deg, #f7f7f9 0%, #f3f3f5 45%, #efeff2 100%);
+    background-color: var(--color-surface);
   }
 
   h1,

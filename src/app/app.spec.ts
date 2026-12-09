@@ -21,13 +21,13 @@ describe('App', () => {
     expect(compiled.textContent).toContain('Guaymas Protein Company');
   });
 
-  it('should show GPC logo in header', () => {
+  it('should show GPC mark in header', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const logo = (fixture.nativeElement as HTMLElement).querySelector(
-      'header img[alt="Guaymas Protein Company"]',
+      'header img',
     ) as HTMLImageElement | null;
     expect(logo).toBeTruthy();
-    expect(logo?.getAttribute('src')).toContain('gpc-logo-full.png');
+    expect(logo?.getAttribute('src')).toContain('gpc-mark.png');
   });
 });

@@ -16,7 +16,7 @@ export class App {
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly result = signal<ConversionResult | null>(null);
-  protected readonly activeImport = signal<ImportKind | null>(null);
+  protected readonly activeImport = signal<ImportKind>('checador');
 
   protected readonly rows = computed<ErpRow[]>(() => this.result()?.rows ?? []);
   protected readonly previewRows = computed(() => this.rows().slice(0, 100));
