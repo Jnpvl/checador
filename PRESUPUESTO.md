@@ -8,10 +8,10 @@
 
 ## Descripción
 
-Aplicación web para convertir el Excel del checador (o nómina / Excel viejo) al formato de asistencia que requiere el ERP.
+Aplicación web para convertir el Excel del Checador High Link (o Checador viejo / legacy) al formato de asistencia que requiere el ERP.
 
 **Flujo:**
-1. Subir Excel de origen (checador o nómina)
+1. Subir Excel de origen (Checador High Link o Checador viejo)
 2. Revisar vista previa (opcional)
 3. Descargar Excel ERP listo para importar (`.xls` Excel 5.0/95)
 
@@ -22,7 +22,7 @@ Aplicación web para convertir el Excel del checador (o nómina / Excel viejo) a
 ## Incluye
 
 - Interfaz web para cargar y convertir archivos
-- Soporte de Excel del checador y Excel de nómina / formato anterior
+- Soporte de Excel Checador High Link y Checador viejo / formato anterior
 - Exportación en el layout que acepta el ERP
 - Manejo de registros incompletos (`--` / vacíos) con fallback a horario de trabajo
 - Entrega del proyecto listo para usar

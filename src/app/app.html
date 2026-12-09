@@ -23,21 +23,21 @@
   <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
     <div class="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div
-        class="inline-flex w-full max-w-md rounded-lg border border-line bg-panel p-1 sm:w-auto"
+        class="inline-flex w-full max-w-xl rounded-lg border border-line bg-panel p-1 sm:w-auto"
         role="tablist"
-        aria-label="Tipo de Excel"
+        aria-label="Tipo de checador"
       >
         <label
           role="tab"
           [attr.aria-selected]="activeImport() === 'checador'"
           [class]="
-            'flex flex-1 cursor-pointer items-center justify-center rounded-md px-4 py-2.5 text-center text-sm font-semibold transition sm:flex-none ' +
+            'flex flex-1 cursor-pointer items-center justify-center rounded-md px-3 py-2.5 text-center text-sm font-semibold transition sm:flex-none sm:px-4 ' +
             (activeImport() === 'checador'
               ? 'bg-brand-red text-white shadow-sm'
               : 'text-ink-soft hover:bg-surface hover:text-ink')
           "
         >
-          Excel checador
+          Checador High Link
           <input
             type="file"
             class="sr-only"
@@ -50,13 +50,13 @@
           role="tab"
           [attr.aria-selected]="activeImport() === 'nomina'"
           [class]="
-            'flex flex-1 cursor-pointer items-center justify-center rounded-md px-4 py-2.5 text-center text-sm font-semibold transition sm:flex-none ' +
+            'flex flex-1 cursor-pointer items-center justify-center rounded-md px-3 py-2.5 text-center text-sm font-semibold transition sm:flex-none sm:px-4 ' +
             (activeImport() === 'nomina'
               ? 'bg-brand-blue text-white shadow-sm'
               : 'text-ink-soft hover:bg-surface hover:text-ink')
           "
         >
-          Excel nómina
+          Checador viejo
           <input
             type="file"
             class="sr-only"

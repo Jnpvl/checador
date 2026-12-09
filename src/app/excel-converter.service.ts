@@ -185,7 +185,7 @@ export class ExcelConverterService {
     });
 
     if (!rows.length) {
-      throw new Error('No se encontraron días con entrada/salida en el Excel de nómina.');
+      throw new Error('No se encontraron días con entrada/salida en Checador viejo.');
     }
 
     return {
