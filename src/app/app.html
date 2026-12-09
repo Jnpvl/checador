@@ -1,51 +1,87 @@
-<div class="min-h-screen">
-  <header class="border-b border-line/80 bg-panel/70">
-    <div class="mx-auto max-w-5xl px-4 py-5 sm:px-6">
-      <p class="font-display text-sm font-semibold uppercase tracking-[0.14em] text-accent">
-        Guaymas Protein
-      </p>
-      <h1 class="mt-1 text-2xl font-semibold text-ink sm:text-3xl">Checador → ERP</h1>
+<div class="min-h-screen bg-surface text-ink">
+  <header class="border-b border-line bg-panel">
+    <div class="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4 sm:gap-4 sm:px-6">
+      <img
+        src="assets/gpc-mark.png"
+        alt=""
+        class="h-12 w-12 shrink-0 object-contain sm:h-14 sm:w-14"
+        width="200"
+        height="191"
+      />
+      <div class="min-w-0">
+        <p class="font-display text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-brand-blue sm:text-xs">
+          Guaymas Protein Company
+        </p>
+        <h1 class="mt-0.5 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+          Checador → ERP
+        </h1>
+      </div>
     </div>
+    <div class="h-1 bg-gradient-to-r from-brand-red via-brand-red to-brand-blue"></div>
   </header>
 
   <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-      <label
-        class="inline-flex cursor-pointer items-center justify-center bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-dark"
+    <div class="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div
+        class="inline-flex w-full max-w-xl rounded-lg border border-line bg-panel p-1 sm:w-auto"
+        role="tablist"
+        aria-label="Tipo de checador"
       >
-        Excel checador
-        <input
-          type="file"
-          class="sr-only"
-          accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-          (change)="onChecadorInput($event)"
-        />
-      </label>
+        <label
+          role="tab"
+          [attr.aria-selected]="activeImport() === 'checador'"
+          [class]="
+            'flex flex-1 cursor-pointer items-center justify-center rounded-md px-3 py-2.5 text-center text-sm font-semibold transition sm:flex-none sm:px-4 ' +
+            (activeImport() === 'checador'
+              ? 'bg-brand-red text-white shadow-sm'
+              : 'text-ink-soft hover:bg-surface hover:text-ink')
+          "
+        >
+          Checador High Link
+          <input
+            type="file"
+            class="sr-only"
+            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            (change)="onChecadorInput($event)"
+          />
+        </label>
 
-      <label
-        class="inline-flex cursor-pointer items-center justify-center border border-accent bg-panel px-5 py-2.5 text-sm font-semibold text-accent transition hover:bg-accent/5"
-      >
-        Excel nómina / Excel viejo
-        <input
-          type="file"
-          class="sr-only"
-          accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-          (change)="onNominaInput($event)"
-        />
-      </label>
+        <label
+          role="tab"
+          [attr.aria-selected]="activeImport() === 'nomina'"
+          [class]="
+            'flex flex-1 cursor-pointer items-center justify-center rounded-md px-3 py-2.5 text-center text-sm font-semibold transition sm:flex-none sm:px-4 ' +
+            (activeImport() === 'nomina'
+              ? 'bg-brand-blue text-white shadow-sm'
+              : 'text-ink-soft hover:bg-surface hover:text-ink')
+          "
+        >
+          Checador viejo
+          <input
+            type="file"
+            class="sr-only"
+            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            (change)="onNominaInput($event)"
+          />
+        </label>
+      </div>
 
-      <button
-        type="button"
-        class="inline-flex items-center justify-center bg-ink px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-40"
-        [disabled]="!hasData() || loading()"
-        (click)="download()"
-      >
-        Descargar Excel ERP
-      </button>
+      <div class="flex min-w-0 flex-wrap items-center gap-3">
+        @if (fileName()) {
+          <span class="max-w-[16rem] truncate text-sm text-ink-soft" [title]="fileName()!">
+            {{ fileName() }}
+          </span>
+        }
 
-      @if (fileName()) {
-        <span class="truncate text-sm text-ink-soft">{{ fileName() }}</span>
-      }
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-md border border-brand-blue bg-brand-blue px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-blue-dark disabled:cursor-not-allowed disabled:border-line disabled:bg-panel disabled:text-ink-soft disabled:opacity-100"
+          [disabled]="!hasData() || loading()"
+          (click)="download()"
+        >
+          Descargar Excel ERP
+        </button>
+      </div>
     </div>
 
     @if (error()) {
@@ -53,20 +89,20 @@
     }
 
     @if (hasData()) {
-      <div class="mt-8 overflow-x-auto border border-line bg-panel">
+      <div class="mt-8 overflow-hidden rounded-lg border border-line bg-panel">
         <table class="min-w-full text-left text-sm">
-          <thead class="border-b border-line bg-surface text-ink-soft">
+          <thead class="bg-brand-blue text-white">
             <tr>
-              <th class="px-3 py-2 font-semibold">CVE_EMPL</th>
-              <th class="px-3 py-2 font-semibold">FECHA</th>
-              <th class="px-3 py-2 font-semibold">LUGAR</th>
-              <th class="px-3 py-2 font-semibold">CVE_SUC</th>
-              <th class="px-3 py-2 font-semibold">TIPO</th>
+              <th class="px-3 py-2.5 font-semibold">CVE_EMPL</th>
+              <th class="px-3 py-2.5 font-semibold">FECHA</th>
+              <th class="px-3 py-2.5 font-semibold">LUGAR</th>
+              <th class="px-3 py-2.5 font-semibold">CVE_SUC</th>
+              <th class="px-3 py-2.5 font-semibold">TIPO</th>
             </tr>
           </thead>
           <tbody>
             @for (row of previewRows(); track $index) {
-              <tr class="border-b border-line/70 last:border-0">
+              <tr class="border-t border-line/80">
                 <td class="px-3 py-2 text-ink">{{ row.CVE_EMPL }}</td>
                 <td class="whitespace-nowrap px-3 py-2 text-ink">{{ row.FECHA }}</td>
                 <td class="px-3 py-2 text-ink-soft">{{ row.LUGAR }}</td>
