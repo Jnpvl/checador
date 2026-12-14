@@ -33,8 +33,7 @@
               "src/styles.css"
             ],
             "allowedCommonJsDependencies": [
-              "xlsx",
-              "xlsx-js-style"
+              "xlsx"
             ]
           },
           "configurations": {

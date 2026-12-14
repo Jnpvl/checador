@@ -1,6 +1,5 @@
 import { Injectable } from '@angular/core';
 import * as XLSX from 'xlsx';
-import * as XLSXStyle from 'xlsx-js-style';
 
 export interface ErpRow {
   CVE_EMPL: string;
@@ -46,19 +45,31 @@ export interface ChecadorPreviewRow {
   horaFinal: string;
   /** Primer registro de entrada (display; puede venir rellenado) */
   entrada: string;
-  /** Último registro de salida (display; puede venir rellenado) */
+  /** Último registro de salida real del checador (display) */
   salida: string;
   /** true si entrada se tomó de Hora de inicio del trabajo */
   entradaFilled: boolean;
   /** true si salida se tomó de Hora final del trabajo */
   salidaFilled: boolean;
-  /** SALIDA pasó medianoche → 11:59 PM del día de entrada (negrita) */
+  /** SALIDA pasó medianoche → en ERP va 11:59 PM */
   midnightAdjusted?: boolean;
+  /** FECHA SALIDA que sí se exporta al ERP (11:59 PM) */
+  salidaErp?: string;
+  /** Tiempo después de las 3:00 AM hasta la salida real (día mayor) */
+  tiempoExtra?: string;
   horasTrabajadas: string;
 }
 
 /** Preview del Checador viejo (nómina) */
 export type NominaRowStatus = 'complete' | 'incomplete' | 'omitted';
+
+/** Motivo en col. A cuando no hay Ent./Sal. */
+export type NominaIncidencia =
+  | 'descanso'
+  | 'permiso'
+  | 'vacaciones'
+  | 'incapacidad'
+  | 'falta';
 
 export interface NominaPreviewRow {
   rowNumber: number;
@@ -75,8 +86,16 @@ export interface NominaPreviewRow {
   salidaMissing: boolean;
   /** Salida cruzó medianoche (ej. Ent. 7PM → Sal. 2AM) */
   nightShiftRolled: boolean;
-  /** SALIDA pasada de medianoche → 11:59 PM del día de la fila (negrita) */
+  /** Col. A: Descanso, Permiso, Vacaciones, Incapacidad, Falta */
+  incidencia?: NominaIncidencia | null;
+  /** Etiqueta legible de la incidencia */
+  incidenciaLabel?: string | null;
+  /** SALIDA pasada de medianoche → en ERP va 11:59 PM */
   midnightAdjusted?: boolean;
+  /** FECHA SALIDA que sí se exporta al ERP (11:59 PM) */
+  salidaErp?: string;
+  /** Tiempo después de las 3:00 AM hasta la salida real (día mayor) */
+  tiempoExtra?: string;
 }
 
 export interface ConversionResult {
@@ -224,13 +243,17 @@ export class ExcelConverterService {
       const sal = this.parseNominaTime(salRaw);
       const diaLabel = c4;
       const entradaDisplay = ent ? this.formatNominaTime(ent) : '—';
+      const incidencia = this.parseNominaIncidencia(c0);
 
-      // Descanso / permiso / vacaciones sin punch: omitir (rojo en preview)
+      // Sin punch: marcar incidencia de col. A (Descanso, Permiso, etc.) si existe
       if (!ent && !sal) {
+        const tip = incidencia
+          ? `${incidencia.label}: sin Ent. ni Sal.; no se exporta.`
+          : 'Sin Ent. ni Sal. y sin motivo en col. A; no se exporta.';
         nominaPreview.push({
           rowNumber,
           status: 'omitted',
-          tooltip: 'Sin Ent. ni Sal. (descanso/permiso/vacaciones); no se exporta.',
+          tooltip: tip,
           id: currentEmpId || '—',
           nombre: currentEmpName || '—',
           dia: diaLabel,
@@ -239,6 +262,8 @@ export class ExcelConverterService {
           entradaMissing: true,
           salidaMissing: true,
           nightShiftRolled: false,
+          incidencia: incidencia?.key ?? null,
+          incidenciaLabel: incidencia?.label ?? null,
         });
         return;
       }
@@ -349,6 +374,29 @@ export class ExcelConverterService {
 
   private isNominaEmployeeRow(c0: string, c3: string, c4: string): boolean {
     return /^\d+$/.test(c0) && /^\d+$/.test(c3) && !!c4 && !this.parseNominaDayLabel(c4);
+  }
+
+  /**
+   * Columna A del Checador viejo: Descanso, Permiso, Vacaciones, Incapacid., Falta.
+   */
+  private parseNominaIncidencia(
+    value: string,
+  ): { key: NominaIncidencia; label: string } | null {
+    const raw = this.cellPlainText(value);
+    if (!raw) return null;
+    const n = raw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\./g, '')
+      .trim();
+
+    if (n.includes('descanso')) return { key: 'descanso', label: 'Descanso' };
+    if (n.includes('permiso')) return { key: 'permiso', label: 'Permiso' };
+    if (n.includes('vacacion')) return { key: 'vacaciones', label: 'Vacaciones' };
+    if (n.includes('incapacid')) return { key: 'incapacidad', label: 'Incapacidad' };
+    if (n === 'falta' || n.startsWith('falta')) return { key: 'falta', label: 'Falta' };
+    return null;
   }
 
   /** Parses labels like `Mi 25-Nov-26`. */
@@ -686,6 +734,50 @@ export class ExcelConverterService {
   }
 
   /**
+   * Tiempo extra solo si la salida es después de las 3:00 AM (día mayor).
+   * Ej. Sal. 5:15 AM → "2h 15m"; Sal. 2:00 AM → null (no cuenta).
+   */
+  private formatTiempoExtra(salidaErp: string): string | null {
+    const parts = this.parseErpFechaToParts(salidaErp);
+    if (!parts) return null;
+    const totalMins = parts.hour * 60 + parts.minute;
+    const from3am = 3 * 60;
+    if (totalMins <= from3am) return null;
+    const extra = totalMins - from3am;
+    const h = Math.floor(extra / 60);
+    const m = extra % 60;
+    return `${h}h ${String(m).padStart(2, '0')}m`;
+  }
+
+  private patchPreviewMidnight<
+    T extends {
+      salida: string;
+      tooltip: string | null;
+      midnightAdjusted?: boolean;
+      salidaErp?: string;
+      tiempoExtra?: string;
+      nightShiftRolled?: boolean;
+    },
+  >(
+    preview: T,
+    adj: { empId: string; oldFecha: string; newFecha: string },
+    tip: string,
+    markNightShift = false,
+  ): T {
+    const realSalida = adj.oldFecha;
+    return {
+      ...preview,
+      // Preview: se muestra la salida real; ERP sigue en 11:59 PM.
+      salida: realSalida,
+      salidaErp: adj.newFecha,
+      tiempoExtra: this.formatTiempoExtra(realSalida) ?? undefined,
+      midnightAdjusted: true,
+      nightShiftRolled: markNightShift ? true : preview.nightShiftRolled,
+      tooltip: preview.tooltip ? `${preview.tooltip} · ${tip}` : tip,
+    };
+  }
+
+  /**
    * Solo en el día mayor del archivo: si la SALIDA cae en madrugada
    * (cruzó medianoche respecto a la ENTRADA, ej. 7PM → 2AM), en ERP se pone
    * 11:59:00 PM del día de la entrada. Turnos nocturnos de otros días se dejan igual.
@@ -737,54 +829,36 @@ export class ExcelConverterService {
 
     if (!adjustments.length) return result;
 
-    const patchSalida = (id: string, salida: string): string | null => {
-      const hit = adjustments.find((a) => a.empId === id && a.oldFecha === salida);
-      return hit?.newFecha ?? null;
+    const findAdj = (id: string, salida: string) => {
+      const exact = adjustments.find((a) => a.empId === id && a.oldFecha === salida);
+      if (exact) return exact;
+      const hit = adjustments.find((a) => a.empId === id);
+      if (!hit) return null;
+      const previewParts = this.parseErpFechaToParts(salida);
+      const oldParts = this.parseErpFechaToParts(hit.oldFecha);
+      if (
+        previewParts &&
+        oldParts &&
+        previewParts.dayKey === oldParts.dayKey &&
+        previewParts.hour === oldParts.hour &&
+        previewParts.minute === oldParts.minute
+      ) {
+        return hit;
+      }
+      return null;
     };
 
     const checadorPreview = result.checadorPreview?.map((preview) => {
-      const newSalida = patchSalida(preview.id, preview.salida);
-      if (!newSalida) {
-        // preview.salida puede ser display distinto al FECHA ERP; matchear por id + parse
-        const hit = adjustments.find((a) => a.empId === preview.id);
-        if (!hit) return preview;
-        const previewParts = this.parseErpFechaToParts(preview.salida);
-        const oldParts = this.parseErpFechaToParts(hit.oldFecha);
-        if (
-          previewParts &&
-          oldParts &&
-          previewParts.dayKey === oldParts.dayKey &&
-          previewParts.hour === oldParts.hour &&
-          previewParts.minute === oldParts.minute
-        ) {
-          return {
-            ...preview,
-            salida: hit.newFecha,
-            midnightAdjusted: true,
-            tooltip: preview.tooltip ? `${preview.tooltip} · ${tip}` : tip,
-          };
-        }
-        return preview;
-      }
-      return {
-        ...preview,
-        salida: newSalida,
-        midnightAdjusted: true,
-        tooltip: preview.tooltip ? `${preview.tooltip} · ${tip}` : tip,
-      };
+      const hit = findAdj(preview.id, preview.salida);
+      if (!hit) return preview;
+      return this.patchPreviewMidnight(preview, hit, tip);
     });
 
     const nominaPreview = result.nominaPreview?.map((preview) => {
       if (preview.midnightAdjusted) return preview;
-      const newSalida = patchSalida(preview.id, preview.salida);
-      if (!newSalida) return preview;
-      return {
-        ...preview,
-        salida: newSalida,
-        nightShiftRolled: true,
-        midnightAdjusted: true,
-        tooltip: preview.tooltip ? `${preview.tooltip} · ${tip}` : tip,
-      };
+      const hit = findAdj(preview.id, preview.salida);
+      if (!hit) return preview;
+      return this.patchPreviewMidnight(preview, hit, tip, true);
     });
 
     const issues = [...result.issues];
@@ -843,31 +917,22 @@ export class ExcelConverterService {
       };
     });
 
-    const patchSalida = (id: string, salida: string): string | null => {
-      const hit = adjustments.find((a) => a.empId === id && a.oldFecha === salida);
-      return hit?.newFecha ?? null;
-    };
-
     const checadorPreview = result.checadorPreview?.map((preview) => {
-      const newSalida = patchSalida(preview.id, preview.salida);
-      if (!newSalida) return preview;
-      return {
-        ...preview,
-        salida: newSalida,
-        midnightAdjusted: true,
-        tooltip: preview.tooltip ? `${preview.tooltip} · ${tipMidnight}` : tipMidnight,
-      };
+      if (preview.midnightAdjusted) return preview;
+      const hit = adjustments.find(
+        (a) => a.empId === preview.id && a.oldFecha === preview.salida,
+      );
+      if (!hit) return preview;
+      return this.patchPreviewMidnight(preview, hit, tipMidnight);
     });
 
     const nominaPreview = result.nominaPreview?.map((preview) => {
-      const newSalida = patchSalida(preview.id, preview.salida);
-      if (!newSalida) return preview;
-      return {
-        ...preview,
-        salida: newSalida,
-        midnightAdjusted: true,
-        tooltip: preview.tooltip ? `${preview.tooltip} · ${tipMidnight}` : tipMidnight,
-      };
+      if (preview.midnightAdjusted) return preview;
+      const hit = adjustments.find(
+        (a) => a.empId === preview.id && a.oldFecha === preview.salida,
+      );
+      if (!hit) return preview;
+      return this.patchPreviewMidnight(preview, hit, tipMidnight, true);
     });
 
     const issues = [...result.issues];
@@ -934,32 +999,25 @@ export class ExcelConverterService {
    *
    * FECHA must be TEXT `dd/mm/yyyy hh:mm:ss AM/PM` (not Excel date serial).
    * If written as number, the ERP shows values like 46351.356944 and rejects them.
+   *
+   * Formato Excel 5.0/95 (BIFF5 / .xls). Estilos (negrita/relleno) no se conservan
+   * en este formato; el marcado naranja/negrita queda solo en el preview de la web.
    */
   buildErpWorkbook(rows: ErpRow[]) {
-    // Usar xlsx-js-style para que la negrita se escriba de verdad en el .xlsx
-    const worksheet: XLSXStyle.WorkSheet = {};
+    const worksheet: XLSX.WorkSheet = {};
     const headers = [...ERP_HEADERS];
-    const normalStyle = {
-      font: { name: 'Calibri', sz: 11, bold: false },
-    };
-    const boldStyle = {
-      font: { name: 'Calibri', sz: 11, bold: true },
-      fill: { patternType: 'solid', fgColor: { rgb: 'FFF3E0' } },
-    };
 
     headers.forEach((header, c) => {
-      const addr = XLSXStyle.utils.encode_cell({ r: 0, c });
+      const addr = XLSX.utils.encode_cell({ r: 0, c });
       worksheet[addr] = {
         t: 's',
         v: header,
         z: '@',
-        s: { font: { name: 'Calibri', sz: 11, bold: true } },
       };
     });
 
     rows.forEach((row, index) => {
       const r = index + 1;
-      const style = row.midnightAdjusted ? boldStyle : normalStyle;
       const values = [
         this.clip(row.CVE_EMPL, LEN.CVE_EMPL),
         this.cleanText(row.FECHA),
@@ -969,16 +1027,15 @@ export class ExcelConverterService {
       ];
 
       values.forEach((value, c) => {
-        worksheet[XLSXStyle.utils.encode_cell({ r, c })] = {
+        worksheet[XLSX.utils.encode_cell({ r, c })] = {
           t: 's',
           v: value,
           z: '@',
-          s: style,
         };
       });
     });
 
-    worksheet['!ref'] = XLSXStyle.utils.encode_range({
+    worksheet['!ref'] = XLSX.utils.encode_range({
       s: { r: 0, c: 0 },
       e: { r: rows.length, c: headers.length - 1 },
     });
@@ -990,8 +1047,8 @@ export class ExcelConverterService {
       { wch: 10 },
     ];
 
-    const workbook = XLSXStyle.utils.book_new();
-    XLSXStyle.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
     return workbook;
   }
 
@@ -1027,28 +1084,24 @@ export class ExcelConverterService {
       return `${dd}-${mm}-${yyyy}`;
     };
 
-    // .xlsx: la negrita (12AM→11:59PM) sí se guarda; BIFF5 la descarta.
     if (!stamps.length) {
-      return `${fmt(Date.now())}-ASISTENCIA-PARA-ALPHAERP.xlsx`;
+      return `${fmt(Date.now())}-ASISTENCIA-PARA-ALPHAERP.xls`;
     }
 
     const min = Math.min(...stamps);
     const max = Math.max(...stamps);
     if (fmt(min) === fmt(max)) {
-      return `${fmt(min)}-ASISTENCIA-PARA-ALPHAERP.xlsx`;
+      return `${fmt(min)}-ASISTENCIA-PARA-ALPHAERP.xls`;
     }
-    return `${fmt(min)}-${fmt(max)}-ASISTENCIA-PARA-ALPHAERP.xlsx`;
+    return `${fmt(min)}-${fmt(max)}-ASISTENCIA-PARA-ALPHAERP.xls`;
   }
 
-  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xlsx'): void {
+  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xls'): void {
     const workbook = this.buildErpWorkbook(rows);
-
-    // xlsx-js-style: negrita real en filas midnightAdjusted (BIFF5 no la conserva)
-    XLSXStyle.writeFile(workbook, filename, {
-      bookType: 'xlsx',
+    // Excel 5.0/95 (BIFF5) para AlphaERP; estilos de celda no aplican en este formato.
+    XLSX.writeFile(workbook, filename, {
+      bookType: 'biff5',
       bookSST: true,
-      compression: true,
-      cellStyles: true,
     });
   }
 

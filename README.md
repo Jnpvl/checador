@@ -25,7 +25,7 @@ También puedes usar `npm start`.
    - **Checador High Link** — export del reloj High Link (Primero en entrar…).
    - **Checador viejo** — reporte semanal / formato legacy (filas por empleado/día).
 2. Revisa la vista previa (opcional).
-3. Descarga el Excel ERP (`.xlsx`, con negrita en ajustes 12AM→11:59PM).
+3. Descarga el Excel ERP (`.xls` Excel 5.0/95 para AlphaERP).
 
 En Checador High Link el preview marca:
 - **Verde**: entrada + salida del checador → exporta ambas.

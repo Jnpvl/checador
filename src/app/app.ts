@@ -8,6 +8,27 @@ import {
 } from './excel-converter.service';
 
 type ImportKind = 'checador' | 'nomina';
+type ChecadorFilter =
+  | 'all'
+  | 'ok'
+  | 'filled'
+  | 'partial'
+  | 'missing'
+  | 'madrugada'
+  | 'horasExtras';
+type NominaFilter =
+  | 'all'
+  | 'ok'
+  | 'partial'
+  | 'missing'
+  | 'incidencia'
+  | 'descanso'
+  | 'permiso'
+  | 'vacaciones'
+  | 'incapacidad'
+  | 'falta'
+  | 'madrugada'
+  | 'horasExtras';
 
 @Component({
   selector: 'app-root',
@@ -23,50 +44,316 @@ export class App {
   protected readonly error = signal<string | null>(null);
   protected readonly result = signal<ConversionResult | null>(null);
   protected readonly activeImport = signal<ImportKind>('checador');
+  protected readonly nominaFilter = signal<NominaFilter>('all');
+  protected readonly checadorFilter = signal<ChecadorFilter>('all');
 
   protected readonly rows = computed<ErpRow[]>(() => this.result()?.rows ?? []);
-  /** Ajustadas 12AM→11:59PM primero (fáciles de ver), luego el resto hasta ~100. */
-  protected readonly previewRows = computed(() => {
-    const all = this.rows();
-    const adjusted = all.filter((r) => r.midnightAdjusted);
-    const rest = all.filter((r) => !r.midnightAdjusted).slice(0, 100);
-    return [...adjusted, ...rest];
-  });
+  /** Vista previa simple del Excel ERP (primeras filas). */
+  protected readonly previewRows = computed(() => this.rows().slice(0, 120));
   protected readonly hasData = computed(() => this.rows().length > 0);
-  protected readonly midnightAdjustedRows = computed(() =>
-    this.rows().filter((r) => r.midnightAdjusted),
+  /** Empleados distintos que sí van en el Excel ERP descargable. */
+  protected readonly erpEmployeeCount = computed(
+    () => new Set(this.rows().map((r) => r.CVE_EMPL).filter(Boolean)).size,
   );
-  protected readonly midnightAdjustedCount = computed(() => this.midnightAdjustedRows().length);
-
-  protected midnightTooltip(row: ErpRow): string {
-    if (!row.midnightAdjusted) return '';
-    return `Salida en madrugada del día mayor → ${row.FECHA} (11:59:00 PM del día de entrada). Empleado ${row.CVE_EMPL}.`;
-  }
 
   protected readonly checadorPreview = computed<ChecadorPreviewRow[]>(
     () => this.result()?.checadorPreview ?? [],
   );
   protected readonly hasChecadorPreview = computed(() => this.checadorPreview().length > 0);
-  protected readonly checadorPreviewRows = computed(() => this.checadorPreview().slice(0, 200));
+  protected readonly checadorSummary = computed(() => {
+    const rows = this.checadorPreview();
+    const ok = rows.filter((r) => r.status === 'complete').length;
+    const filled = rows.filter(
+      (r) => r.status === 'filled_salida' || r.status === 'filled_entrada',
+    ).length;
+    const partial = rows.filter((r) => r.status === 'incomplete').length;
+    const noSchedule = rows.filter((r) => r.status === 'omitted');
+    const missing = noSchedule.length;
+    const madrugada = rows.filter((r) => r.midnightAdjusted).length;
+    const horasExtras = rows.filter((r) => !!r.tiempoExtra).length;
+    const missingEmployees = new Set(
+      noSchedule.map((r) => r.id?.trim()).filter(Boolean),
+    ).size;
+    const missingList = noSchedule.map((r) => ({
+      id: r.id?.trim() || '(sin ID)',
+      nombre: [r.nombre, r.apellido].filter(Boolean).join(' ').trim() || '(sin nombre)',
+      when: r.fecha || '—',
+    }));
+    const missingTooltip = this.buildNoScheduleTooltip(missingList);
+    const employees = new Set(rows.map((r) => r.id?.trim()).filter(Boolean)).size;
+    return {
+      employees,
+      checadas: ok + filled,
+      ok,
+      filled,
+      partial,
+      missing,
+      madrugada,
+      horasExtras,
+      missingEmployees,
+      missingTooltip,
+      missingList,
+    };
+  });
+
+  protected readonly checadorFilteredRows = computed(() => {
+    const filter = this.checadorFilter();
+    const rows = this.checadorPreview();
+    if (filter === 'ok') {
+      return rows.filter((r) => r.status === 'complete' && !r.midnightAdjusted);
+    }
+    if (filter === 'filled') {
+      return rows.filter(
+        (r) => r.status === 'filled_salida' || r.status === 'filled_entrada',
+      );
+    }
+    if (filter === 'partial') return rows.filter((r) => r.status === 'incomplete');
+    if (filter === 'missing') return rows.filter((r) => r.status === 'omitted');
+    if (filter === 'madrugada') return rows.filter((r) => !!r.midnightAdjusted);
+    if (filter === 'horasExtras') return rows.filter((r) => !!r.tiempoExtra);
+    return rows;
+  });
+
+  protected readonly checadorPreviewGroups = computed(() => {
+    const rows = this.checadorFilteredRows();
+    const order: string[] = [];
+    const map = new Map<
+      string,
+      { id: string; nombre: string; departamento: string; days: ChecadorPreviewRow[] }
+    >();
+
+    for (const row of rows) {
+      const id = row.id?.trim() || '(sin ID)';
+      if (!map.has(id)) {
+        order.push(id);
+        map.set(id, {
+          id,
+          nombre:
+            [row.nombre, row.apellido].filter(Boolean).join(' ').trim() || '(sin nombre)',
+          departamento: row.departamento || '',
+          days: [],
+        });
+      }
+      map.get(id)!.days.push(row);
+    }
+
+    const groups = order.map((id) => {
+      const g = map.get(id)!;
+      const ok = g.days.filter((d) => d.status === 'complete').length;
+      const filled = g.days.filter(
+        (d) => d.status === 'filled_salida' || d.status === 'filled_entrada',
+      ).length;
+      const partial = g.days.filter((d) => d.status === 'incomplete').length;
+      const missing = g.days.filter((d) => d.status === 'omitted').length;
+      const madrugada = g.days.filter((d) => d.midnightAdjusted).length;
+      const horasExtras = g.days.filter((d) => !!d.tiempoExtra).length;
+      const hasProblem = partial > 0 || missing > 0 || madrugada > 0 || filled > 0;
+      return { ...g, ok, filled, partial, missing, madrugada, horasExtras, hasProblem };
+    });
+
+    if (this.checadorFilter() === 'all') {
+      groups.sort((a, b) => Number(b.hasProblem) - Number(a.hasProblem));
+    }
+    return groups.slice(0, 80);
+  });
+
+  protected setChecadorFilter(filter: ChecadorFilter): void {
+    this.checadorFilter.set(filter);
+  }
+
+  protected checadorStatusLabel(row: ChecadorPreviewRow): string {
+    if (row.midnightAdjusted) return 'Madrugada';
+    if (row.status === 'complete') return 'Completa';
+    if (row.status === 'filled_salida' || row.status === 'filled_entrada') return 'Rellenada';
+    if (row.status === 'incomplete') return 'Solo 1';
+    return 'Sin horario';
+  }
+
+  protected checadorStatusClass(row: ChecadorPreviewRow): string {
+    if (row.midnightAdjusted) return 'bg-brand-blue text-white';
+    if (row.status === 'complete') return 'bg-ok text-white';
+    if (row.status === 'filled_salida' || row.status === 'filled_entrada') {
+      return 'bg-warn text-white';
+    }
+    if (row.status === 'incomplete') return 'bg-warn text-white';
+    return 'bg-danger text-white';
+  }
 
   protected readonly nominaPreview = computed<NominaPreviewRow[]>(
     () => this.result()?.nominaPreview ?? [],
   );
   protected readonly hasNominaPreview = computed(() => this.nominaPreview().length > 0);
-  protected readonly nominaPreviewRows = computed(() => {
-    const all = this.nominaPreview();
-    const adjusted = all.filter((r) => r.midnightAdjusted);
-    const incomplete = all.filter((r) => r.status === 'incomplete' && !r.midnightAdjusted);
-    const complete = all
-      .filter((r) => r.status === 'complete' && !r.midnightAdjusted)
-      .slice(0, 150);
-    const omitted = all.filter((r) => r.status === 'omitted').slice(0, 50);
-    return [...adjusted, ...incomplete, ...complete, ...omitted];
+  protected readonly nominaSummary = computed(() => {
+    const rows = this.nominaPreview();
+    // Checada = par ENTRADA+SALIDA. Mismo ID otro día = otra checada.
+    const ok = rows.filter((r) => r.status === 'complete').length;
+    const partial = rows.filter((r) => r.status === 'incomplete').length;
+    const noSchedule = rows.filter((r) => r.status === 'omitted');
+    const withIncidencia = noSchedule.filter((r) => !!r.incidencia);
+    const plainMissing = noSchedule.filter((r) => !r.incidencia);
+    const madrugada = rows.filter((r) => r.midnightAdjusted).length;
+    const horasExtras = rows.filter((r) => !!r.tiempoExtra).length;
+    const byIncidencia = {
+      descanso: withIncidencia.filter((r) => r.incidencia === 'descanso').length,
+      permiso: withIncidencia.filter((r) => r.incidencia === 'permiso').length,
+      vacaciones: withIncidencia.filter((r) => r.incidencia === 'vacaciones').length,
+      incapacidad: withIncidencia.filter((r) => r.incidencia === 'incapacidad').length,
+      falta: withIncidencia.filter((r) => r.incidencia === 'falta').length,
+    };
+    const missingList = plainMissing.map((r) => ({
+      id: r.id?.trim() || '(sin ID)',
+      nombre: r.nombre || '(sin nombre)',
+      when: r.dia || '—',
+    }));
+    const missingTooltip = this.buildNoScheduleTooltip(missingList);
+    const employees = new Set(rows.map((r) => r.id?.trim()).filter(Boolean)).size;
+    return {
+      employees,
+      checadas: ok,
+      ok,
+      partial,
+      /** Omitidos con motivo en col. A */
+      incidencias: withIncidencia.length,
+      byIncidencia,
+      /** Omitidos sin motivo mapeado */
+      missing: plainMissing.length,
+      omittedTotal: noSchedule.length,
+      madrugada,
+      horasExtras,
+      missingEmployees: new Set(plainMissing.map((r) => r.id?.trim()).filter(Boolean)).size,
+      missingTooltip,
+      missingList,
+      total: rows.length,
+    };
   });
+
+  /** Filas del preview según filtro activo. */
+  protected readonly nominaFilteredRows = computed(() => {
+    const filter = this.nominaFilter();
+    const rows = this.nominaPreview();
+    if (filter === 'ok') {
+      return rows.filter((r) => r.status === 'complete' && !r.midnightAdjusted);
+    }
+    if (filter === 'partial') return rows.filter((r) => r.status === 'incomplete');
+    if (filter === 'incidencia') {
+      return rows.filter((r) => r.status === 'omitted' && !!r.incidencia);
+    }
+    if (
+      filter === 'descanso' ||
+      filter === 'permiso' ||
+      filter === 'vacaciones' ||
+      filter === 'incapacidad' ||
+      filter === 'falta'
+    ) {
+      return rows.filter((r) => r.status === 'omitted' && r.incidencia === filter);
+    }
+    if (filter === 'missing') {
+      return rows.filter((r) => r.status === 'omitted' && !r.incidencia);
+    }
+    if (filter === 'madrugada') return rows.filter((r) => !!r.midnightAdjusted);
+    if (filter === 'horasExtras') return rows.filter((r) => !!r.tiempoExtra);
+    return rows;
+  });
+
+  /**
+   * Preview agrupado por empleado (como el Excel viejo: persona → días).
+   */
+  protected readonly nominaPreviewGroups = computed(() => {
+    const rows = this.nominaFilteredRows();
+    const order: string[] = [];
+    const map = new Map<
+      string,
+      {
+        id: string;
+        nombre: string;
+        days: NominaPreviewRow[];
+      }
+    >();
+
+    for (const row of rows) {
+      const id = row.id?.trim() || '(sin ID)';
+      if (!map.has(id)) {
+        order.push(id);
+        map.set(id, { id, nombre: row.nombre || '(sin nombre)', days: [] });
+      }
+      const group = map.get(id)!;
+      if (!group.nombre || group.nombre === '(sin nombre)') {
+        group.nombre = row.nombre || group.nombre;
+      }
+      group.days.push(row);
+    }
+
+    const groups = order.map((id) => {
+      const g = map.get(id)!;
+      const ok = g.days.filter((d) => d.status === 'complete').length;
+      const partial = g.days.filter((d) => d.status === 'incomplete').length;
+      const incidencias = g.days.filter((d) => d.status === 'omitted' && !!d.incidencia).length;
+      const missing = g.days.filter((d) => d.status === 'omitted' && !d.incidencia).length;
+      const madrugada = g.days.filter((d) => d.midnightAdjusted).length;
+      const hasProblem = partial > 0 || missing > 0 || madrugada > 0;
+      return { ...g, ok, partial, incidencias, missing, madrugada, hasProblem };
+    });
+
+    // En "Todos": primero quien tiene detalle a revisar.
+    if (this.nominaFilter() === 'all') {
+      groups.sort((a, b) => Number(b.hasProblem) - Number(a.hasProblem));
+    }
+
+    return groups.slice(0, 80);
+  });
+
+  protected setNominaFilter(filter: NominaFilter): void {
+    this.nominaFilter.set(filter);
+  }
+
+  protected nominaStatusLabel(row: NominaPreviewRow): string {
+    if (row.midnightAdjusted) return 'Madrugada';
+    if (row.status === 'complete') return 'Completa';
+    if (row.status === 'incomplete') return 'Solo 1';
+    if (row.incidenciaLabel) return row.incidenciaLabel;
+    return 'Sin horario';
+  }
+
+  protected nominaStatusClass(row: NominaPreviewRow): string {
+    if (row.midnightAdjusted) return 'bg-brand-blue text-white';
+    if (row.status === 'complete') return 'bg-ok text-white';
+    if (row.status === 'incomplete') return 'bg-warn text-white';
+    if (row.incidencia) return 'bg-ink-soft text-white';
+    return 'bg-danger text-white';
+  }
+
+  /** Muestra hora legible; si viene FECHA ERP completa, deja fecha + hora en 2 líneas vía \n en template. */
+  protected shortTime(value: string): string {
+    if (!value || value === '—') return '—';
+    const match = value.match(
+      /^(\d{2}\/\d{2}\/\d{4})\s+(\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM))$/i,
+    );
+    if (match) return match[2].replace(/\s+/g, ' ');
+    return value;
+  }
+
+  protected shortDate(value: string): string {
+    if (!value || value === '—') return '';
+    const match = value.match(/^(\d{2}\/\d{2}\/\d{4})/);
+    return match ? match[1] : '';
+  }
+
+  /** Texto corto para title + lista expandible para buscar. */
+  private buildNoScheduleTooltip(
+    items: { id: string; nombre: string; when: string }[],
+  ): string {
+    if (!items.length) return 'Ningún registro sin horarios.';
+    const uniqueIds = [...new Set(items.map((i) => i.id))];
+    const preview = uniqueIds.slice(0, 25).join(', ');
+    const more = uniqueIds.length > 25 ? ` … (+${uniqueIds.length - 25})` : '';
+    return `${items.length} registros sin Ent./Sal. · ${uniqueIds.length} empleados: ${preview}${more}`;
+  }
 
   protected nominaTooltip(row: NominaPreviewRow): string {
     if (row.midnightAdjusted) {
-      return `${row.tooltip ?? ''} SALIDA ajustada a ${row.salida}.`.trim();
+      const extra = row.tiempoExtra ? ` Tiempo extra: ${row.tiempoExtra}.` : '';
+      const erp = row.salidaErp ? ` En ERP: ${row.salidaErp}.` : '';
+      return `${row.tooltip ?? ''} Salida real: ${row.salida}.${erp}${extra}`.trim();
     }
     return row.tooltip ?? '';
   }
@@ -85,7 +372,7 @@ export class App {
   protected download(): void {
     const data = this.rows();
     if (!data.length) return;
-    // .xlsx (negrita 12AM→11:59PM) — nombre: fechaMenor-fechaMayor-ASISTENCIA-PARA-ALPHAERP.xlsx
+    // .xls Excel 5.0/95 (BIFF5) — nombre: fechaMenor-fechaMayor-ASISTENCIA-PARA-ALPHAERP.xls
     this.converter.downloadErpExcel(data, this.converter.buildErpExportFilename(data));
   }
 
@@ -109,6 +396,8 @@ export class App {
     this.error.set(null);
     this.fileName.set(file.name);
     this.activeImport.set(kind);
+    this.nominaFilter.set('all');
+    this.checadorFilter.set('all');
 
     try {
       const converted =
