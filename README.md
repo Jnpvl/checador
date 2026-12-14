@@ -25,7 +25,7 @@ También puedes usar `npm start`.
    - **Checador High Link** — export del reloj High Link (Primero en entrar…).
    - **Checador viejo** — reporte semanal / formato legacy (filas por empleado/día).
 2. Revisa la vista previa (opcional).
-3. Descarga el Excel ERP (`.xls` Excel 5.0/95).
+3. Descarga el Excel ERP (`.xlsx`, con negrita en ajustes 12AM→11:59PM).
 
 En Checador High Link el preview marca:
 - **Verde**: entrada + salida del checador → exporta ambas.
@@ -33,6 +33,8 @@ En Checador High Link el preview marca:
 - **Rojo**: sin entrada ni salida → no se exporta.
 
 El Excel ERP solo incluye: CVE_EMPL, FECHA, LUGAR (`GENERAL`), CVE_SUC (`MAT`), TIPO.
+
+Si en el **día mayor** del periodo una SALIDA cae a las **12:00 AM**, se mueve a **11:59:00 PM** del día anterior (equivalente a 23:59 en 24h; en el Excel va en formato 12h AM/PM). Esas filas salen en **negrita** y con indicador en pantalla.
 
 ### Columnas del checador (entrada)
 

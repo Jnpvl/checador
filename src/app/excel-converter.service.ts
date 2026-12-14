@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import * as XLSX from 'xlsx';
+import * as XLSXStyle from 'xlsx-js-style';
 
 export interface ErpRow {
   CVE_EMPL: string;
@@ -8,6 +9,8 @@ export interface ErpRow {
   LUGAR: string;
   CVE_SUC: string;
   TIPO: 'ENTRADA' | 'SALIDA';
+  /** SALIDA 12:00 AM del día mayor → movida a 11:59 PM del día anterior */
+  midnightAdjusted?: boolean;
 }
 
 const ERP_HEADERS = ['CVE_EMPL', 'FECHA', 'LUGAR', 'CVE_SUC', 'TIPO'] as const;
@@ -49,6 +52,8 @@ export interface ChecadorPreviewRow {
   entradaFilled: boolean;
   /** true si salida se tomó de Hora final del trabajo */
   salidaFilled: boolean;
+  /** SALIDA ajustada de 12:00 AM (día mayor) a 11:59 PM día anterior */
+  midnightAdjusted?: boolean;
   horasTrabajadas: string;
 }
 
@@ -127,7 +132,7 @@ export class ExcelConverterService {
       return obj;
     });
 
-    return this.convertRows(rawRows, headerRowIndex + 2);
+    return this.applyMidnightSalidaAdjustment(this.convertRows(rawRows, headerRowIndex + 2));
   }
 
   /**
@@ -138,7 +143,7 @@ export class ExcelConverterService {
   async parseNominaFile(file: File): Promise<ConversionResult> {
     // cellDates:false keeps Ent./Sal. as Excel time serials (fractions of day)
     const matrix = await this.readSheetMatrix(file, false);
-    return this.convertNominaMatrix(matrix);
+    return this.applyMidnightSalidaAdjustment(this.convertNominaMatrix(matrix));
   }
 
   private async readSheetMatrix(
@@ -562,6 +567,101 @@ export class ExcelConverterService {
     };
   }
 
+  /**
+   * Si en el día mayor (fecha calendario más reciente del export) hay SALIDA
+   * a las 12:00 AM, se mueve a 11:59:00 PM del día anterior.
+   */
+  applyMidnightSalidaAdjustment(result: ConversionResult): ConversionResult {
+    const dayKeys = result.rows
+      .map((row) => this.parseErpFechaToParts(row.FECHA)?.dayKey)
+      .filter((k): k is string => !!k);
+
+    if (!dayKeys.length) return result;
+
+    const maxDayKey = dayKeys.reduce((max, key) => (key > max ? key : max));
+
+    const rows: ErpRow[] = result.rows.map((row) => {
+      if (row.TIPO !== 'SALIDA') return row;
+      const parts = this.parseErpFechaToParts(row.FECHA);
+      if (!parts) return row;
+      if (parts.dayKey !== maxDayKey) return row;
+      // 12:00 AM = medianoche (inicio del día mayor)
+      if (parts.hour !== 0 || parts.minute !== 0) return row;
+
+      // 23:59 (24h) = 11:59:00 PM en formato ERP 12h AM/PM
+      const adjusted = new Date(parts.year, parts.month - 1, parts.day - 1, 23, 59, 0);
+      return {
+        ...row,
+        FECHA: this.formatErpFecha(adjusted), // ej. 14/12/2026 11:59:00 PM
+        midnightAdjusted: true,
+      };
+    });
+
+    const adjustedByEmp = new Map<string, string>();
+    for (const row of rows) {
+      if (row.midnightAdjusted) {
+        adjustedByEmp.set(row.CVE_EMPL, row.FECHA);
+      }
+    }
+
+    const checadorPreview = result.checadorPreview?.map((preview) => {
+      const newSalida = adjustedByEmp.get(preview.id);
+      if (!newSalida) return preview;
+      return {
+        ...preview,
+        salida: newSalida,
+        midnightAdjusted: true,
+        tooltip: preview.tooltip
+          ? `${preview.tooltip} · SALIDA 12:00 AM del día mayor → 11:59 PM día anterior.`
+          : 'SALIDA 12:00 AM del día mayor → 11:59 PM del día anterior.',
+      };
+    });
+
+    const issues = [...result.issues];
+    for (const row of rows) {
+      if (!row.midnightAdjusted) continue;
+      issues.push({
+        rowNumber: 0,
+        employeeId: row.CVE_EMPL,
+        employeeName: row.CVE_EMPL,
+        message: `SALIDA 12:00 AM del día mayor ajustada a ${row.FECHA}.`,
+      });
+    }
+
+    return {
+      ...result,
+      rows,
+      checadorPreview,
+      issues,
+    };
+  }
+
+  private parseErpFechaToParts(fecha: string): {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second: number;
+    dayKey: string;
+  } | null {
+    const match = this.cleanText(fecha).match(
+      /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)$/i,
+    );
+    if (!match) return null;
+    const day = Number(match[1]);
+    const month = Number(match[2]);
+    const year = Number(match[3]);
+    let hour = Number(match[4]);
+    const minute = Number(match[5]);
+    const second = Number(match[6]);
+    const ampm = match[7].toUpperCase();
+    if (ampm === 'PM' && hour < 12) hour += 12;
+    if (ampm === 'AM' && hour === 12) hour = 0;
+    const dayKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return { year, month, day, hour, minute, second, dayKey };
+  }
+
   /** Trim + strip NBSP / odd whitespace so ERP never sees leading spaces. */
   private cleanText(value: unknown): string {
     return String(value ?? '')
@@ -581,49 +681,50 @@ export class ExcelConverterService {
    * FECHA must be TEXT `dd/mm/yyyy hh:mm:ss AM/PM` (not Excel date serial).
    * If written as number, the ERP shows values like 46351.356944 and rejects them.
    */
-  buildErpWorkbook(rows: ErpRow[]): XLSX.WorkBook {
-    const worksheet: XLSX.WorkSheet = {};
+  buildErpWorkbook(rows: ErpRow[]) {
+    // Usar xlsx-js-style para que la negrita se escriba de verdad en el .xlsx
+    const worksheet: XLSXStyle.WorkSheet = {};
     const headers = [...ERP_HEADERS];
+    const normalStyle = {
+      font: { name: 'Calibri', sz: 11, bold: false },
+    };
+    const boldStyle = {
+      font: { name: 'Calibri', sz: 11, bold: true },
+      fill: { patternType: 'solid', fgColor: { rgb: 'FFF3E0' } },
+    };
 
     headers.forEach((header, c) => {
-      const addr = XLSX.utils.encode_cell({ r: 0, c });
-      worksheet[addr] = { t: 's', v: header, z: '@' };
+      const addr = XLSXStyle.utils.encode_cell({ r: 0, c });
+      worksheet[addr] = {
+        t: 's',
+        v: header,
+        z: '@',
+        s: { font: { name: 'Calibri', sz: 11, bold: true } },
+      };
     });
 
     rows.forEach((row, index) => {
       const r = index + 1;
+      const style = row.midnightAdjusted ? boldStyle : normalStyle;
+      const values = [
+        this.clip(row.CVE_EMPL, LEN.CVE_EMPL),
+        this.cleanText(row.FECHA),
+        this.clip(row.LUGAR || FIXED_LUGAR, LEN.LUGAR),
+        this.clip(row.CVE_SUC || FIXED_SUC, LEN.CVE_SUC),
+        this.clip(row.TIPO, LEN.TIPO),
+      ];
 
-      worksheet[XLSX.utils.encode_cell({ r, c: 0 })] = {
-        t: 's',
-        v: this.clip(row.CVE_EMPL, LEN.CVE_EMPL),
-        z: '@',
-      };
-
-      // Text (Excel "@" = same idea as leading '). ERP reads the literal string.
-      worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = {
-        t: 's',
-        v: this.cleanText(row.FECHA),
-        z: '@',
-      };
-
-      worksheet[XLSX.utils.encode_cell({ r, c: 2 })] = {
-        t: 's',
-        v: this.clip(row.LUGAR || FIXED_LUGAR, LEN.LUGAR),
-        z: '@',
-      };
-      worksheet[XLSX.utils.encode_cell({ r, c: 3 })] = {
-        t: 's',
-        v: this.clip(row.CVE_SUC || FIXED_SUC, LEN.CVE_SUC),
-        z: '@',
-      };
-      worksheet[XLSX.utils.encode_cell({ r, c: 4 })] = {
-        t: 's',
-        v: this.clip(row.TIPO, LEN.TIPO),
-        z: '@',
-      };
+      values.forEach((value, c) => {
+        worksheet[XLSXStyle.utils.encode_cell({ r, c })] = {
+          t: 's',
+          v: value,
+          z: '@',
+          s: style,
+        };
+      });
     });
 
-    worksheet['!ref'] = XLSX.utils.encode_range({
+    worksheet['!ref'] = XLSXStyle.utils.encode_range({
       s: { r: 0, c: 0 },
       e: { r: rows.length, c: headers.length - 1 },
     });
@@ -635,8 +736,8 @@ export class ExcelConverterService {
       { wch: 10 },
     ];
 
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
+    const workbook = XLSXStyle.utils.book_new();
+    XLSXStyle.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
     return workbook;
   }
 
@@ -672,30 +773,28 @@ export class ExcelConverterService {
       return `${dd}-${mm}-${yyyy}`;
     };
 
+    // .xlsx: la negrita (12AM→11:59PM) sí se guarda; BIFF5 la descarta.
     if (!stamps.length) {
-      return `${fmt(Date.now())}-ASISTENCIA-PARA-ALPHAERP.xls`;
+      return `${fmt(Date.now())}-ASISTENCIA-PARA-ALPHAERP.xlsx`;
     }
 
     const min = Math.min(...stamps);
     const max = Math.max(...stamps);
     if (fmt(min) === fmt(max)) {
-      return `${fmt(min)}-ASISTENCIA-PARA-ALPHAERP.xls`;
+      return `${fmt(min)}-ASISTENCIA-PARA-ALPHAERP.xlsx`;
     }
-    return `${fmt(min)}-${fmt(max)}-ASISTENCIA-PARA-ALPHAERP.xls`;
+    return `${fmt(min)}-${fmt(max)}-ASISTENCIA-PARA-ALPHAERP.xlsx`;
   }
 
-  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xls'): void {
+  downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xlsx'): void {
     const workbook = this.buildErpWorkbook(rows);
-    const lower = filename.toLowerCase();
-    // .xls → Excel 5.0/95 (BIFF5); .xlsx → OOXML
-    const bookType: XLSX.BookType =
-      lower.endsWith('.xls') && !lower.endsWith('.xlsx') ? 'biff5' : 'xlsx';
 
-    XLSX.writeFile(workbook, filename, {
-      bookType,
-      // BIFF5 can corrupt with SST; keep SST only for OOXML.
-      bookSST: bookType !== 'biff5',
-      compression: bookType === 'xlsx',
+    // xlsx-js-style: negrita real en filas midnightAdjusted (BIFF5 no la conserva)
+    XLSXStyle.writeFile(workbook, filename, {
+      bookType: 'xlsx',
+      bookSST: true,
+      compression: true,
+      cellStyles: true,
     });
   }
 

@@ -24,8 +24,22 @@ export class App {
   protected readonly activeImport = signal<ImportKind>('checador');
 
   protected readonly rows = computed<ErpRow[]>(() => this.result()?.rows ?? []);
-  protected readonly previewRows = computed(() => this.rows().slice(0, 100));
+  /** Primeras 100 + todas las filas con ajuste 12AM→11:59PM (para que se vean en negrita). */
+  protected readonly previewRows = computed(() => {
+    const all = this.rows();
+    const head = all.slice(0, 100);
+    const adjusted = all.filter((r) => r.midnightAdjusted);
+    const seen = new Set(head.map((r, i) => i));
+    const extra = adjusted.filter((r) => {
+      const idx = all.indexOf(r);
+      return idx >= 100 && !seen.has(idx);
+    });
+    return [...head, ...extra];
+  });
   protected readonly hasData = computed(() => this.rows().length > 0);
+  protected readonly midnightAdjustedCount = computed(
+    () => this.rows().filter((r) => r.midnightAdjusted).length,
+  );
 
   protected readonly checadorPreview = computed<ChecadorPreviewRow[]>(
     () => this.result()?.checadorPreview ?? [],
@@ -47,7 +61,7 @@ export class App {
   protected download(): void {
     const data = this.rows();
     if (!data.length) return;
-    // Excel 5.0/95 (BIFF5) — nombre: fechaMenor-fechaMayor-ASISTENCIA-PARA-ALPHAERP.xls
+    // .xlsx (negrita 12AM→11:59PM) — nombre: fechaMenor-fechaMayor-ASISTENCIA-PARA-ALPHAERP.xlsx
     this.converter.downloadErpExcel(data, this.converter.buildErpExportFilename(data));
   }
 
