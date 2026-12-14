@@ -1,5 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ConversionResult, ErpRow, ExcelConverterService } from './excel-converter.service';
+import {
+  ChecadorPreviewRow,
+  ConversionResult,
+  ErpRow,
+  ExcelConverterService,
+} from './excel-converter.service';
 
 type ImportKind = 'checador' | 'nomina';
 
@@ -21,6 +26,15 @@ export class App {
   protected readonly rows = computed<ErpRow[]>(() => this.result()?.rows ?? []);
   protected readonly previewRows = computed(() => this.rows().slice(0, 100));
   protected readonly hasData = computed(() => this.rows().length > 0);
+
+  protected readonly checadorPreview = computed<ChecadorPreviewRow[]>(
+    () => this.result()?.checadorPreview ?? [],
+  );
+  protected readonly hasChecadorPreview = computed(() => this.checadorPreview().length > 0);
+  protected readonly checadorPreviewRows = computed(() => this.checadorPreview().slice(0, 200));
+
+  protected readonly issues = computed(() => this.result()?.issues ?? []);
+  protected readonly hasIssues = computed(() => this.issues().length > 0);
 
   protected onChecadorInput(event: Event): void {
     this.onFileInput(event, 'checador');
@@ -65,8 +79,10 @@ export class App {
           ? await this.converter.parseNominaFile(file)
           : await this.converter.parseFile(file);
       this.result.set(converted);
-      if (!converted.rows.length) {
+      if (!converted.rows.length && !(converted.checadorPreview?.length)) {
         this.error.set('Sin filas para exportar.');
+      } else if (!converted.rows.length) {
+        this.error.set('Sin filas exportables (revisa faltas en rojo).');
       }
     } catch {
       this.result.set(null);

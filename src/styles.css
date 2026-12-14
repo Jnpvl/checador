@@ -19,6 +19,8 @@
   --color-warn-bg: #fff4e5;
   --color-danger: #9b2c2c;
   --color-danger-bg: #fdecec;
+  --color-ok: #176b3a;
+  --color-ok-bg: #e5f6ec;
 }
 
 @layer base {

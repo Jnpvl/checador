@@ -27,7 +27,12 @@ También puedes usar `npm start`.
 2. Revisa la vista previa (opcional).
 3. Descarga el Excel ERP (`.xls` Excel 5.0/95).
 
-En Checador High Link, si falta un registro (`--`/vacío), se usa Fecha + Hora de inicio / Hora final del trabajo.
+En Checador High Link el preview marca:
+- **Verde**: entrada + salida del checador → exporta ENTRADA + SALIDA.
+- **Amarillo**: hay entrada pero falta salida → SALIDA = **Hora final del trabajo** → exporta ambas.
+- **Rojo**: falta primer registro de entrada → no se exporta.
+
+El Excel ERP solo incluye: CVE_EMPL, FECHA, LUGAR (`GENERAL`), CVE_SUC (`MAT`), TIPO.
 
 ### Columnas del checador (entrada)
 
