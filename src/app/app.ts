@@ -40,7 +40,7 @@ export class App {
 
   protected midnightTooltip(row: ErpRow): string {
     if (!row.midnightAdjusted) return '';
-    return `Salida después de medianoche → ${row.FECHA} (11:59:00 PM del día de entrada). Empleado ${row.CVE_EMPL}.`;
+    return `Salida en madrugada del día mayor → ${row.FECHA} (11:59:00 PM del día de entrada). Empleado ${row.CVE_EMPL}.`;
   }
 
   protected readonly checadorPreview = computed<ChecadorPreviewRow[]>(

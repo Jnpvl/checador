@@ -148,9 +148,13 @@
                   @if (row.salidaMissing) {
                     <span class="mt-0.5 block text-[9px] font-semibold uppercase text-danger">falta</span>
                   }
-                  @if (row.midnightAdjusted || row.nightShiftRolled) {
+                  @if (row.midnightAdjusted) {
                     <span class="mt-0.5 block text-[9px] font-bold uppercase text-brand-blue">
-                      pasó medianoche → 11:59PM
+                      madrugada (día mayor) → 11:59PM
+                    </span>
+                  } @else if (row.nightShiftRolled) {
+                    <span class="mt-0.5 block text-[9px] font-semibold uppercase text-warn">
+                      madrugada
                     </span>
                   }
                 </td>
@@ -246,7 +250,7 @@
                     <span class="mt-0.5 block text-[9px] font-semibold uppercase text-warn">rellenado</span>
                   }
                   @if (row.midnightAdjusted) {
-                    <span class="mt-0.5 block text-[9px] font-semibold uppercase text-brand-blue">pasó medianoche → 11:59PM</span>
+                    <span class="mt-0.5 block text-[9px] font-semibold uppercase text-brand-blue">madrugada (día mayor) → 11:59PM</span>
                   }
                 </td>
                 <td class="break-words px-1 py-1 text-ink-soft">{{ row.horasTrabajadas || '—' }}</td>
@@ -265,21 +269,16 @@
           @if (midnightAdjustedCount() > 0) {
             ·
             <span class="font-bold text-brand-blue">
-              {{ midnightAdjustedCount() }} en negrita (salida tras medianoche → 11:59PM)
+              {{ midnightAdjustedCount() }} salidas en madrugada (día mayor → 11:59PM)
             </span>
-          } @else {
-            · <span class="text-ink-soft">ninguna fila en negrita en este archivo</span>
           }
         </p>
 
         @if (midnightAdjustedCount() > 0) {
           <div
             class="mt-3 rounded-md border border-brand-blue/30 bg-[#fff3e0] px-3 py-2 text-xs text-ink"
-            title="Estas filas van en negrita en el Excel descargado"
           >
-            <p class="font-bold text-brand-blue">
-              Filas que van en negrita (pasa el mouse sobre cada una):
-            </p>
+            <p class="font-bold text-brand-blue">Empleados con salidas en madrugada</p>
             <ul class="mt-1 max-h-28 list-disc space-y-0.5 overflow-y-auto pl-5">
               @for (row of midnightAdjustedRows(); track $index) {
                 <li [attr.title]="midnightTooltip(row)">
@@ -326,7 +325,7 @@
                         class="mt-0.5 block text-[9px] font-bold uppercase text-brand-blue"
                         [attr.title]="midnightTooltip(row)"
                       >
-                        pasó medianoche → 11:59PM
+                        madrugada (día mayor) → 11:59PM
                       </span>
                     }
                   </td>

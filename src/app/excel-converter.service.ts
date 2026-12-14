@@ -269,7 +269,6 @@ export class ExcelConverterService {
       }
 
       let nightShiftRolled = false;
-      let midnightAdjusted = false;
       let salidaErp: string | null = null;
       let entradaErp: string | null = null;
 
@@ -280,28 +279,17 @@ export class ExcelConverterService {
       }
 
       if (sal) {
-        // Turno nocturno (Sal. más temprano que Ent., ej. 7PM→2AM):
-        // en ERP no va 2AM del día siguiente → 11:59:00 PM del día de la fila.
+        let salidaBase = new Date(dayDate.getTime());
+        // Turno nocturno: Sal. más temprano que Ent. → día siguiente (ej. 7PM→2AM).
+        // Si ese día siguiente es el día mayor del archivo, applyOvernightSalidaCap
+        // lo baja a 11:59:00 PM del día de entrada.
         if (ent && sal.h * 60 + sal.m < ent.h * 60 + ent.m) {
+          salidaBase.setDate(salidaBase.getDate() + 1);
           nightShiftRolled = true;
-          midnightAdjusted = true;
-          const capped = new Date(
-            dayDate.getFullYear(),
-            dayDate.getMonth(),
-            dayDate.getDate(),
-            23,
-            59,
-            0,
-          );
-          salidaErp = this.formatErpFecha(capped);
-          rows.push(
-            this.buildErpRow(currentEmpId, salidaErp, 'SALIDA', { midnightAdjusted: true }),
-          );
-        } else {
-          const salida = this.combineNominaDateTime(dayDate, sal);
-          salidaErp = this.formatErpFecha(salida);
-          rows.push(this.buildErpRow(currentEmpId, salidaErp, 'SALIDA'));
         }
+        const salida = this.combineNominaDateTime(salidaBase, sal);
+        salidaErp = this.formatErpFecha(salida);
+        rows.push(this.buildErpRow(currentEmpId, salidaErp, 'SALIDA'));
       }
 
       const complete = !!(ent && sal);
@@ -309,10 +297,7 @@ export class ExcelConverterService {
       if (!ent) tipParts.push('Falta Ent.; solo se exporta SALIDA.');
       if (!sal) tipParts.push('Falta Sal.; solo se exporta ENTRADA.');
       if (nightShiftRolled) {
-        const rawSal = this.formatNominaTime(sal!);
-        tipParts.push(
-          `Salida después de medianoche (${rawSal}): en ERP se pone 11:59:00 PM, no la hora AM del día siguiente.`,
-        );
+        tipParts.push('Salida en madrugada (día siguiente respecto a la entrada).');
       }
 
       if (!complete) {
@@ -336,7 +321,6 @@ export class ExcelConverterService {
         entradaMissing: !ent,
         salidaMissing: !sal,
         nightShiftRolled,
-        midnightAdjusted: midnightAdjusted || undefined,
       });
     });
 
@@ -550,29 +534,18 @@ export class ExcelConverterService {
       }
 
       // Verde: ambas checadas reales.
+      // Ajuste madrugada→11:59PM (solo día mayor) lo hace applyOvernightSalidaCap.
       if (entradaPunch && salidaPunch) {
-        const capped = this.capOvernightSalidaFecha(entradaPunch, salidaPunch);
         rows.push(this.buildErpRow(employeeId, entradaPunch, 'ENTRADA'));
-        rows.push(
-          this.buildErpRow(employeeId, capped.salida, 'SALIDA', {
-            midnightAdjusted: capped.adjusted,
-          }),
-        );
-        const tip = capped.adjusted
-          ? `Salida después de medianoche (${salidaPunch}): en ERP se pone ${capped.salida}.`
-          : null;
-        if (tip) {
-          issues.push({ rowNumber, employeeId, employeeName, message: tip });
-        }
+        rows.push(this.buildErpRow(employeeId, salidaPunch, 'SALIDA'));
         checadorPreview.push({
           ...basePreview,
           status: 'complete',
-          tooltip: tip,
+          tooltip: null,
           entrada: entradaDisplay || entradaPunch,
-          salida: capped.salida,
+          salida: salidaDisplayRaw || salidaPunch,
           entradaFilled: false,
           salidaFilled: false,
-          midnightAdjusted: capped.adjusted || undefined,
         });
         return;
       }
@@ -581,28 +554,19 @@ export class ExcelConverterService {
       if (entradaPunch && !salidaPunch) {
         const salidaFilled = this.normalizeToErpFecha(mapped['horaFinal'], fechaFallback);
         if (salidaFilled) {
-          const capped = this.capOvernightSalidaFecha(entradaPunch, salidaFilled);
           rows.push(this.buildErpRow(employeeId, entradaPunch, 'ENTRADA'));
-          rows.push(
-            this.buildErpRow(employeeId, capped.salida, 'SALIDA', {
-              midnightAdjusted: capped.adjusted,
-            }),
-          );
-          let tip =
+          rows.push(this.buildErpRow(employeeId, salidaFilled, 'SALIDA'));
+          const tip =
             'Sin último registro de salida: se usó Hora final del trabajo para SALIDA.';
-          if (capped.adjusted) {
-            tip += ` Salida después de medianoche → ${capped.salida}.`;
-          }
           issues.push({ rowNumber, employeeId, employeeName, message: tip });
           checadorPreview.push({
             ...basePreview,
             status: 'filled_salida',
             tooltip: tip,
             entrada: entradaDisplay || entradaPunch,
-            salida: capped.salida,
+            salida: salidaFilled,
             entradaFilled: false,
             salidaFilled: true,
-            midnightAdjusted: capped.adjusted || undefined,
           });
           return;
         }
@@ -625,28 +589,19 @@ export class ExcelConverterService {
       // Amarillo: hay salida, falta entrada → rellenar con Hora de inicio del trabajo.
       const entradaFilled = this.normalizeToErpFecha(mapped['horaInicio'], fechaFallback);
       if (salidaPunch && entradaFilled) {
-        const capped = this.capOvernightSalidaFecha(entradaFilled, salidaPunch);
         rows.push(this.buildErpRow(employeeId, entradaFilled, 'ENTRADA'));
-        rows.push(
-          this.buildErpRow(employeeId, capped.salida, 'SALIDA', {
-            midnightAdjusted: capped.adjusted,
-          }),
-        );
-        let tip =
+        rows.push(this.buildErpRow(employeeId, salidaPunch, 'SALIDA'));
+        const tip =
           'Sin primer registro de entrada: se usó Hora de inicio del trabajo para ENTRADA.';
-        if (capped.adjusted) {
-          tip += ` Salida después de medianoche → ${capped.salida}.`;
-        }
         issues.push({ rowNumber, employeeId, employeeName, message: tip });
         checadorPreview.push({
           ...basePreview,
           status: 'filled_entrada',
           tooltip: tip,
           entrada: entradaFilled,
-          salida: capped.salida,
+          salida: salidaDisplayRaw || salidaPunch,
           entradaFilled: true,
           salidaFilled: false,
-          midnightAdjusted: capped.adjusted || undefined,
         });
         return;
       }
@@ -730,31 +685,20 @@ export class ExcelConverterService {
     return parts.hour * 3600 + parts.minute * 60 + parts.second;
   }
 
-  /** Si la salida cruza medianoche respecto a la entrada → 11:59:00 PM del día de entrada. */
-  private capOvernightSalidaFecha(
-    entradaErp: string,
-    salidaErp: string,
-  ): { salida: string; adjusted: boolean } {
-    const ep = this.parseErpFechaToParts(entradaErp);
-    const sp = this.parseErpFechaToParts(salidaErp);
-    if (!ep || !sp) return { salida: salidaErp, adjusted: false };
-
-    const crossesMidnight =
-      sp.dayKey > ep.dayKey ||
-      (sp.dayKey === ep.dayKey && this.toMinutesOfDay(sp) < this.toMinutesOfDay(ep));
-    if (!crossesMidnight) return { salida: salidaErp, adjusted: false };
-
-    const capped = new Date(ep.year, ep.month - 1, ep.day, 23, 59, 0);
-    return { salida: this.formatErpFecha(capped), adjusted: true };
-  }
-
   /**
-   * Ent. 7PM + Sal. 2AM (día sig. o misma fecha con hora menor):
-   * en ERP la SALIDA va como 11:59:00 PM del día de la ENTRADA (negrita).
+   * Solo en el día mayor del archivo: si la SALIDA cae en madrugada
+   * (cruzó medianoche respecto a la ENTRADA, ej. 7PM → 2AM), en ERP se pone
+   * 11:59:00 PM del día de la entrada. Turnos nocturnos de otros días se dejan igual.
    */
   applyOvernightSalidaCap(result: ConversionResult): ConversionResult {
+    const dayKeys = result.rows
+      .map((row) => this.parseErpFechaToParts(row.FECHA)?.dayKey)
+      .filter((k): k is string => !!k);
+    if (!dayKeys.length) return result;
+
+    const maxDayKey = dayKeys.reduce((max, key) => (key > max ? key : max));
     const tip =
-      'Salida después de medianoche → 11:59:00 PM del día de entrada.';
+      'Salida en madrugada del día mayor → 11:59:00 PM del día de entrada.';
     const adjustments: { empId: string; oldFecha: string; newFecha: string }[] = [];
     const rows = [...result.rows];
 
@@ -768,6 +712,9 @@ export class ExcelConverterService {
       const ep = this.parseErpFechaToParts(entrada.FECHA);
       const sp = this.parseErpFechaToParts(salida.FECHA);
       if (!ep || !sp) continue;
+
+      // Solo si la salida cae en el día mayor del periodo.
+      if (sp.dayKey !== maxDayKey) continue;
 
       const crossesMidnight =
         sp.dayKey > ep.dayKey ||
@@ -797,7 +744,28 @@ export class ExcelConverterService {
 
     const checadorPreview = result.checadorPreview?.map((preview) => {
       const newSalida = patchSalida(preview.id, preview.salida);
-      if (!newSalida) return preview;
+      if (!newSalida) {
+        // preview.salida puede ser display distinto al FECHA ERP; matchear por id + parse
+        const hit = adjustments.find((a) => a.empId === preview.id);
+        if (!hit) return preview;
+        const previewParts = this.parseErpFechaToParts(preview.salida);
+        const oldParts = this.parseErpFechaToParts(hit.oldFecha);
+        if (
+          previewParts &&
+          oldParts &&
+          previewParts.dayKey === oldParts.dayKey &&
+          previewParts.hour === oldParts.hour &&
+          previewParts.minute === oldParts.minute
+        ) {
+          return {
+            ...preview,
+            salida: hit.newFecha,
+            midnightAdjusted: true,
+            tooltip: preview.tooltip ? `${preview.tooltip} · ${tip}` : tip,
+          };
+        }
+        return preview;
+      }
       return {
         ...preview,
         salida: newSalida,
@@ -825,7 +793,7 @@ export class ExcelConverterService {
         rowNumber: 0,
         employeeId: adj.empId,
         employeeName: adj.empId,
-        message: `SALIDA nocturna ${adj.oldFecha} ajustada a ${adj.newFecha}.`,
+        message: `SALIDA en madrugada (día mayor) ${adj.oldFecha} → ${adj.newFecha}.`,
       });
     }
 
