@@ -92,15 +92,15 @@
       <div class="mt-6 flex flex-wrap gap-3 text-xs sm:text-sm">
         <span class="inline-flex items-center gap-2 rounded-sm bg-ok-bg px-2.5 py-1 text-ok">
           <span class="h-2.5 w-2.5 rounded-full bg-ok"></span>
-          Verde: horario completo (entrada + salida)
+          Verde: entrada + salida del checador
         </span>
         <span class="inline-flex items-center gap-2 rounded-sm bg-warn-bg px-2.5 py-1 text-warn">
           <span class="h-2.5 w-2.5 rounded-full bg-warn"></span>
-          Amarillo: sin salida → SALIDA = hora final del trabajo (sí se exporta)
+          Amarillo: falta una → se rellena (hora inicio o hora final)
         </span>
         <span class="inline-flex items-center gap-2 rounded-sm bg-danger-bg px-2.5 py-1 text-danger">
           <span class="h-2.5 w-2.5 rounded-full bg-danger"></span>
-          Rojo: sin primer registro de entrada (falta)
+          Rojo: sin entrada ni salida (no se exporta)
         </span>
       </div>
 
@@ -126,8 +126,12 @@
               <tr
                 class="border-b border-line/70 last:border-0 align-top"
                 [class.bg-ok-bg/80]="row.status === 'complete'"
-                [class.bg-warn-bg/90]="row.status === 'filled_salida' || row.status === 'entrada_only'"
-                [class.bg-danger-bg/90]="row.status === 'missing_entrada'"
+                [class.bg-warn-bg/90]="
+                  row.status === 'filled_salida' ||
+                  row.status === 'filled_entrada' ||
+                  row.status === 'incomplete'
+                "
+                [class.bg-danger-bg/90]="row.status === 'omitted'"
                 [attr.title]="row.tooltip || null"
               >
                 <td class="break-words px-1 py-1 text-ink">{{ row.nombre || '—' }}</td>
@@ -138,7 +142,18 @@
                 <td class="break-words px-1 py-1 text-ink-soft">{{ row.horario || '—' }}</td>
                 <td class="break-words px-1 py-1 text-ink-soft">{{ row.horaInicio || '—' }}</td>
                 <td class="break-words px-1 py-1 text-ink-soft">{{ row.horaFinal || '—' }}</td>
-                <td class="break-words px-1 py-1 text-ink">{{ row.entrada || '—' }}</td>
+                <td
+                  class="break-words px-1 py-1 text-ink"
+                  [class.font-semibold]="row.entradaFilled"
+                  [class.underline]="row.entradaFilled"
+                  [class.decoration-dotted]="row.entradaFilled"
+                  [attr.title]="row.entradaFilled ? row.tooltip : null"
+                >
+                  {{ row.entrada || '—' }}
+                  @if (row.entradaFilled) {
+                    <span class="mt-0.5 block text-[9px] font-semibold uppercase text-warn">rellenado</span>
+                  }
+                </td>
                 <td
                   class="break-words px-1 py-1 text-ink"
                   [class.font-semibold]="row.salidaFilled"

@@ -47,9 +47,8 @@ export class App {
   protected download(): void {
     const data = this.rows();
     if (!data.length) return;
-    const stamp = new Date().toISOString().slice(0, 10);
-    // Excel 5.0/95 (BIFF5) para importación ERP
-    this.converter.downloadErpExcel(data, `erp-asistencia-${stamp}.xls`);
+    // Excel 5.0/95 (BIFF5) — nombre: fechaMenor-fechaMayor-ASISTENCIA-PARA-ALPHAERP.xls
+    this.converter.downloadErpExcel(data, this.converter.buildErpExportFilename(data));
   }
 
   private onFileInput(event: Event, kind: ImportKind): void {

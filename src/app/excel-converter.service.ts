@@ -24,8 +24,9 @@ export interface ConversionIssue {
 export type ChecadorRowStatus =
   | 'complete'
   | 'filled_salida'
-  | 'entrada_only'
-  | 'missing_entrada';
+  | 'filled_entrada'
+  | 'incomplete'
+  | 'omitted';
 
 export interface ChecadorPreviewRow {
   rowNumber: number;
@@ -40,10 +41,12 @@ export interface ChecadorPreviewRow {
   horario: string;
   horaInicio: string;
   horaFinal: string;
-  /** Primer registro de entrada (display) */
+  /** Primer registro de entrada (display; puede venir rellenado) */
   entrada: string;
   /** Último registro de salida (display; puede venir rellenado) */
   salida: string;
+  /** true si entrada se tomó de Hora de inicio del trabajo */
+  entradaFilled: boolean;
   /** true si salida se tomó de Hora final del trabajo */
   salidaFilled: boolean;
   horasTrabajadas: string;
@@ -366,6 +369,19 @@ export class ExcelConverterService {
       const horasTrabajadas = this.displayCell(mapped['horasTrabajadas']);
       const fechaFallback = mapped['fecha'];
 
+      const basePreview = {
+        rowNumber,
+        nombre,
+        apellido,
+        id: employeeId,
+        departamento,
+        fecha: fechaDisplay,
+        horario,
+        horaInicio: horaInicioDisplay,
+        horaFinal: horaFinalDisplay,
+        horasTrabajadas,
+      };
+
       if (!employeeId) {
         issues.push({
           rowNumber,
@@ -374,139 +390,120 @@ export class ExcelConverterService {
           message: 'Falta ID del empleado; se omitió la fila completa.',
         });
         checadorPreview.push({
-          rowNumber,
-          status: 'missing_entrada',
+          ...basePreview,
+          status: 'omitted',
           tooltip: 'Falta ID del empleado; no se exporta.',
-          nombre,
-          apellido,
           id: '',
-          departamento,
-          fecha: fechaDisplay,
-          horario,
-          horaInicio: horaInicioDisplay,
-          horaFinal: horaFinalDisplay,
-          entrada: entradaDisplay,
-          salida: salidaDisplayRaw,
-          salidaFilled: false,
-          horasTrabajadas,
-        });
-        return;
-      }
-
-      const entradaFecha = this.normalizeToErpFecha(mapped['entrada'], fechaFallback);
-      const salidaPunch = this.normalizeToErpFecha(mapped['salida'], fechaFallback);
-
-      // Rojo: sin primer registro de entrada → no se rellena ni exporta.
-      if (!entradaFecha) {
-        const tip = 'Falta primer registro de entrada; no se exporta esta fila.';
-        issues.push({
-          rowNumber,
-          employeeId,
-          employeeName,
-          message: tip,
-        });
-        checadorPreview.push({
-          rowNumber,
-          status: 'missing_entrada',
-          tooltip: tip,
-          nombre,
-          apellido,
-          id: employeeId,
-          departamento,
-          fecha: fechaDisplay,
-          horario,
-          horaInicio: horaInicioDisplay,
-          horaFinal: horaFinalDisplay,
           entrada: entradaDisplay || '—',
           salida: salidaDisplayRaw || '—',
+          entradaFilled: false,
           salidaFilled: false,
-          horasTrabajadas,
         });
         return;
       }
 
-      // Verde: entrada + salida del checador.
-      if (salidaPunch) {
-        rows.push(this.buildErpRow(employeeId, entradaFecha, 'ENTRADA'));
+      const entradaPunch = this.normalizeToErpFecha(mapped['entrada'], fechaFallback);
+      const salidaPunch = this.normalizeToErpFecha(mapped['salida'], fechaFallback);
+
+      // Solo omitir cuando no hay ninguna de las dos checadas.
+      if (!entradaPunch && !salidaPunch) {
+        const tip = 'Sin registro de entrada ni de salida; no se exporta.';
+        issues.push({ rowNumber, employeeId, employeeName, message: tip });
+        checadorPreview.push({
+          ...basePreview,
+          status: 'omitted',
+          tooltip: tip,
+          entrada: entradaDisplay || '—',
+          salida: salidaDisplayRaw || '—',
+          entradaFilled: false,
+          salidaFilled: false,
+        });
+        return;
+      }
+
+      // Verde: ambas checadas reales.
+      if (entradaPunch && salidaPunch) {
+        rows.push(this.buildErpRow(employeeId, entradaPunch, 'ENTRADA'));
         rows.push(this.buildErpRow(employeeId, salidaPunch, 'SALIDA'));
         checadorPreview.push({
-          rowNumber,
+          ...basePreview,
           status: 'complete',
           tooltip: null,
-          nombre,
-          apellido,
-          id: employeeId,
-          departamento,
-          fecha: fechaDisplay,
-          horario,
-          horaInicio: horaInicioDisplay,
-          horaFinal: horaFinalDisplay,
-          entrada: entradaDisplay || entradaFecha,
+          entrada: entradaDisplay || entradaPunch,
           salida: salidaDisplayRaw || salidaPunch,
+          entradaFilled: false,
           salidaFilled: false,
-          horasTrabajadas,
         });
         return;
       }
 
       // Amarillo: hay entrada, falta salida → rellenar con Hora final del trabajo.
-      const salidaFilled = this.normalizeToErpFecha(mapped['horaFinal'], fechaFallback);
-      if (salidaFilled) {
-        rows.push(this.buildErpRow(employeeId, entradaFecha, 'ENTRADA'));
-        rows.push(this.buildErpRow(employeeId, salidaFilled, 'SALIDA'));
+      if (entradaPunch && !salidaPunch) {
+        const salidaFilled = this.normalizeToErpFecha(mapped['horaFinal'], fechaFallback);
+        if (salidaFilled) {
+          rows.push(this.buildErpRow(employeeId, entradaPunch, 'ENTRADA'));
+          rows.push(this.buildErpRow(employeeId, salidaFilled, 'SALIDA'));
+          const tip =
+            'Sin último registro de salida: se usó Hora final del trabajo para SALIDA.';
+          issues.push({ rowNumber, employeeId, employeeName, message: tip });
+          checadorPreview.push({
+            ...basePreview,
+            status: 'filled_salida',
+            tooltip: tip,
+            entrada: entradaDisplay || entradaPunch,
+            salida: salidaFilled,
+            entradaFilled: false,
+            salidaFilled: true,
+          });
+          return;
+        }
+
         const tip =
-          'Sin último registro de salida: se usó Hora final del trabajo para SALIDA.';
-        issues.push({
-          rowNumber,
-          employeeId,
-          employeeName,
-          message: tip,
-        });
+          'Tiene ENTRADA pero no SALIDA ni Hora final del trabajo; no se exporta.';
+        issues.push({ rowNumber, employeeId, employeeName, message: tip });
         checadorPreview.push({
-          rowNumber,
-          status: 'filled_salida',
+          ...basePreview,
+          status: 'incomplete',
           tooltip: tip,
-          nombre,
-          apellido,
-          id: employeeId,
-          departamento,
-          fecha: fechaDisplay,
-          horario,
-          horaInicio: horaInicioDisplay,
-          horaFinal: horaFinalDisplay,
-          entrada: entradaDisplay || entradaFecha,
-          salida: salidaFilled,
-          salidaFilled: true,
-          horasTrabajadas,
+          entrada: entradaDisplay || entradaPunch,
+          salida: '—',
+          entradaFilled: false,
+          salidaFilled: false,
         });
         return;
       }
 
-      // Entrada sí, pero sin salida ni hora final → no se exporta (incompleto).
+      // Amarillo: hay salida, falta entrada → rellenar con Hora de inicio del trabajo.
+      const entradaFilled = this.normalizeToErpFecha(mapped['horaInicio'], fechaFallback);
+      if (salidaPunch && entradaFilled) {
+        rows.push(this.buildErpRow(employeeId, entradaFilled, 'ENTRADA'));
+        rows.push(this.buildErpRow(employeeId, salidaPunch, 'SALIDA'));
+        const tip =
+          'Sin primer registro de entrada: se usó Hora de inicio del trabajo para ENTRADA.';
+        issues.push({ rowNumber, employeeId, employeeName, message: tip });
+        checadorPreview.push({
+          ...basePreview,
+          status: 'filled_entrada',
+          tooltip: tip,
+          entrada: entradaFilled,
+          salida: salidaDisplayRaw || salidaPunch,
+          entradaFilled: true,
+          salidaFilled: false,
+        });
+        return;
+      }
+
       const tip =
-        'Tiene ENTRADA pero no SALIDA ni Hora final del trabajo; no se exporta.';
-      issues.push({
-        rowNumber,
-        employeeId,
-        employeeName,
-        message: tip,
-      });
+        'Tiene SALIDA pero no ENTRADA ni Hora de inicio del trabajo; no se exporta.';
+      issues.push({ rowNumber, employeeId, employeeName, message: tip });
       checadorPreview.push({
-        rowNumber,
-        status: 'entrada_only',
+        ...basePreview,
+        status: 'incomplete',
         tooltip: tip,
-        nombre,
-        apellido,
-        id: employeeId,
-        departamento,
-        fecha: fechaDisplay,
-        horario,
-        horaInicio: horaInicioDisplay,
-        horaFinal: horaFinalDisplay || '—',
-        entrada: entradaDisplay || entradaFecha,
-        salida: '—',
+        entrada: '—',
+        salida: salidaDisplayRaw || salidaPunch || '—',
+        entradaFilled: false,
         salidaFilled: false,
-        horasTrabajadas,
       });
     });
 
@@ -641,6 +638,50 @@ export class ExcelConverterService {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
     return workbook;
+  }
+
+  /**
+   * Nombre: {fechaMenor}-{fechaMayor}-ASISTENCIA-PARA-ALPHAERP.xls
+   * Fechas en DD-MM-YYYY (sin `/`, inválido en nombres de archivo).
+   */
+  buildErpExportFilename(rows: ErpRow[]): string {
+    const stamps: number[] = [];
+    for (const row of rows) {
+      const match = this.cleanText(row.FECHA).match(
+        /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)$/i,
+      );
+      if (!match) continue;
+      const day = Number(match[1]);
+      const month = Number(match[2]);
+      const year = Number(match[3]);
+      let hour = Number(match[4]);
+      const minute = Number(match[5]);
+      const second = Number(match[6]);
+      const ampm = match[7].toUpperCase();
+      if (ampm === 'PM' && hour < 12) hour += 12;
+      if (ampm === 'AM' && hour === 12) hour = 0;
+      const ms = new Date(year, month - 1, day, hour, minute, second).getTime();
+      if (!Number.isNaN(ms)) stamps.push(ms);
+    }
+
+    const fmt = (ms: number) => {
+      const d = new Date(ms);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      return `${dd}-${mm}-${yyyy}`;
+    };
+
+    if (!stamps.length) {
+      return `${fmt(Date.now())}-ASISTENCIA-PARA-ALPHAERP.xls`;
+    }
+
+    const min = Math.min(...stamps);
+    const max = Math.max(...stamps);
+    if (fmt(min) === fmt(max)) {
+      return `${fmt(min)}-ASISTENCIA-PARA-ALPHAERP.xls`;
+    }
+    return `${fmt(min)}-${fmt(max)}-ASISTENCIA-PARA-ALPHAERP.xls`;
   }
 
   downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xls'): void {
