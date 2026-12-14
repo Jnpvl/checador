@@ -1098,10 +1098,10 @@ export class ExcelConverterService {
 
   downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xls'): void {
     const workbook = this.buildErpWorkbook(rows);
-    // Excel 5.0/95 (BIFF5) para AlphaERP; estilos de celda no aplican en este formato.
+    // Excel 5.0/95 (BIFF5). bookSST:true con biff5 genera .xls corrupto en SheetJS 0.18.x.
     XLSX.writeFile(workbook, filename, {
       bookType: 'biff5',
-      bookSST: true,
+      bookSST: false,
     });
   }
 
