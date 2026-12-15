@@ -19,6 +19,7 @@ type ChecadorFilter =
 type NominaFilter =
   | 'all'
   | 'ok'
+  | 'filled'
   | 'partial'
   | 'missing'
   | 'incidencia'
@@ -187,6 +188,9 @@ export class App {
     const rows = this.nominaPreview();
     // Checada = par ENTRADA+SALIDA. Mismo ID otro día = otra checada.
     const ok = rows.filter((r) => r.status === 'complete').length;
+    const filled = rows.filter(
+      (r) => r.status === 'filled_salida' || r.status === 'filled_entrada',
+    ).length;
     const partial = rows.filter((r) => r.status === 'incomplete').length;
     const noSchedule = rows.filter((r) => r.status === 'omitted');
     const withIncidencia = noSchedule.filter((r) => !!r.incidencia);
@@ -209,8 +213,9 @@ export class App {
     const employees = new Set(rows.map((r) => r.id?.trim()).filter(Boolean)).size;
     return {
       employees,
-      checadas: ok,
+      checadas: ok + filled,
       ok,
+      filled,
       partial,
       /** Omitidos con motivo en col. A */
       incidencias: withIncidencia.length,
@@ -233,6 +238,11 @@ export class App {
     const rows = this.nominaPreview();
     if (filter === 'ok') {
       return rows.filter((r) => r.status === 'complete' && !r.midnightAdjusted);
+    }
+    if (filter === 'filled') {
+      return rows.filter(
+        (r) => r.status === 'filled_salida' || r.status === 'filled_entrada',
+      );
     }
     if (filter === 'partial') return rows.filter((r) => r.status === 'incomplete');
     if (filter === 'incidencia') {
@@ -286,12 +296,15 @@ export class App {
     const groups = order.map((id) => {
       const g = map.get(id)!;
       const ok = g.days.filter((d) => d.status === 'complete').length;
+      const filled = g.days.filter(
+        (d) => d.status === 'filled_salida' || d.status === 'filled_entrada',
+      ).length;
       const partial = g.days.filter((d) => d.status === 'incomplete').length;
       const incidencias = g.days.filter((d) => d.status === 'omitted' && !!d.incidencia).length;
       const missing = g.days.filter((d) => d.status === 'omitted' && !d.incidencia).length;
       const madrugada = g.days.filter((d) => d.midnightAdjusted).length;
-      const hasProblem = partial > 0 || missing > 0 || madrugada > 0;
-      return { ...g, ok, partial, incidencias, missing, madrugada, hasProblem };
+      const hasProblem = filled > 0 || partial > 0 || missing > 0 || madrugada > 0;
+      return { ...g, ok, filled, partial, incidencias, missing, madrugada, hasProblem };
     });
 
     // En "Todos": primero quien tiene detalle a revisar.
@@ -309,6 +322,9 @@ export class App {
   protected nominaStatusLabel(row: NominaPreviewRow): string {
     if (row.midnightAdjusted) return 'Madrugada';
     if (row.status === 'complete') return 'Completa';
+    if (row.status === 'filled_salida' || row.status === 'filled_entrada') {
+      return 'Usuario rellenado';
+    }
     if (row.status === 'incomplete') return 'Solo 1';
     if (row.incidenciaLabel) return row.incidenciaLabel;
     return 'Sin horario';
@@ -317,6 +333,9 @@ export class App {
   protected nominaStatusClass(row: NominaPreviewRow): string {
     if (row.midnightAdjusted) return 'bg-brand-blue text-white';
     if (row.status === 'complete') return 'bg-ok text-white';
+    if (row.status === 'filled_salida' || row.status === 'filled_entrada') {
+      return 'bg-warn text-white';
+    }
     if (row.status === 'incomplete') return 'bg-warn text-white';
     if (row.incidencia) return 'bg-ink-soft text-white';
     return 'bg-danger text-white';

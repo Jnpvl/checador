@@ -34,8 +34,12 @@ En Checador High Link el preview marca:
 
 En Checador viejo el preview marca:
 - **Verde**: Ent. + Sal. del día → exporta ambas.
-- **Amarillo**: falta Ent. o Sal. → se exporta solo lo que hay (este formato no trae hora programada para rellenar).
-- **Rojo**: sin Ent. ni Sal. → no se exporta.
+- **Amarillo (usuario rellenado)**: falta Ent. o Sal. y el día debería tener punch → se rellena por proximidad de turno y se exportan las dos:
+  - cerca de **9:00** → salida = entrada + **16 horas**
+  - cerca de **16:00** → salida = **23:30** mismo día
+  - cerca de **20:00** → salida = **03:00** día siguiente
+  - Si hay Sal. y falta Ent., se aplica la regla al revés.
+- **Rojo / incidencia**: sin Ent. ni Sal. (Descanso, Permiso, Vacaciones, etc. sin intención de trabajo) → no se inventa horario.
 - Turno nocturno en el **día mayor**: si la salida cae en madrugada (ej. Ent. 7:00 PM → Sal. 2:00 AM del último día del periodo), en el ERP se pone **11:59:00 PM** del día de la entrada. En otros días la hora AM se deja igual.
 
 El Excel ERP solo incluye: CVE_EMPL, FECHA, LUGAR (`GENERAL`), CVE_SUC (`MAT`), TIPO.
