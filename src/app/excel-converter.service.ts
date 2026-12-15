@@ -10,6 +10,11 @@ export interface ErpRow {
   TIPO: 'ENTRADA' | 'SALIDA';
   /** SALIDA pasó medianoche → movida a 11:59 PM del día de entrada (negrita) */
   midnightAdjusted?: boolean;
+  /**
+   * Solo UI: punch inferido por relleno (Checador viejo).
+   * No se escribe en el .xls BIFF5 del ERP.
+   */
+  rellenado?: boolean;
 }
 
 const ERP_HEADERS = ['CVE_EMPL', 'FECHA', 'LUGAR', 'CVE_SUC', 'TIPO'] as const;
@@ -61,7 +66,12 @@ export interface ChecadorPreviewRow {
 }
 
 /** Preview del Checador viejo (nómina) */
-export type NominaRowStatus = 'complete' | 'incomplete' | 'omitted';
+export type NominaRowStatus =
+  | 'complete'
+  | 'filled_salida'
+  | 'filled_entrada'
+  | 'incomplete'
+  | 'omitted';
 
 /** Motivo en col. A cuando no hay Ent./Sal. */
 export type NominaIncidencia =
@@ -70,6 +80,9 @@ export type NominaIncidencia =
   | 'vacaciones'
   | 'incapacidad'
   | 'falta';
+
+/** Turno inferido por proximidad de Ent./Sal. (Checador viejo) */
+export type NominaShiftPattern = 'cerca_9' | 'cerca_16' | 'cerca_20';
 
 export interface NominaPreviewRow {
   rowNumber: number;
@@ -80,16 +93,22 @@ export interface NominaPreviewRow {
   dia: string;
   entrada: string;
   salida: string;
-  /** Falta Ent. en el origen */
+  /** Falta Ent. en el origen (aunque luego se rellene) */
   entradaMissing: boolean;
-  /** Falta Sal. en el origen */
+  /** Falta Sal. en el origen (aunque luego se rellene) */
   salidaMissing: boolean;
+  /** Ent. inferida por regla de proximidad */
+  entradaFilled: boolean;
+  /** Sal. inferida por regla de proximidad */
+  salidaFilled: boolean;
   /** Salida cruzó medianoche (ej. Ent. 7PM → Sal. 2AM) */
   nightShiftRolled: boolean;
   /** Col. A: Descanso, Permiso, Vacaciones, Incapacidad, Falta */
   incidencia?: NominaIncidencia | null;
   /** Etiqueta legible de la incidencia */
   incidenciaLabel?: string | null;
+  /** Patrón de turno usado al rellenar */
+  shiftPattern?: NominaShiftPattern | null;
   /** SALIDA pasada de medianoche → en ERP va 11:59 PM */
   midnightAdjusted?: boolean;
   /** FECHA SALIDA que sí se exporta al ERP (11:59 PM) */
@@ -245,7 +264,7 @@ export class ExcelConverterService {
       const entradaDisplay = ent ? this.formatNominaTime(ent) : '—';
       const incidencia = this.parseNominaIncidencia(c0);
 
-      // Sin punch: marcar incidencia de col. A (Descanso, Permiso, etc.) si existe
+      // Sin punch: Descanso/Permiso/Vacaciones/etc. sin intención de trabajo → no rellenar.
       if (!ent && !sal) {
         const tip = incidencia
           ? `${incidencia.label}: sin Ent. ni Sal.; no se exporta.`
@@ -261,6 +280,8 @@ export class ExcelConverterService {
           salida: '—',
           entradaMissing: true,
           salidaMissing: true,
+          entradaFilled: false,
+          salidaFilled: false,
           nightShiftRolled: false,
           incidencia: incidencia?.key ?? null,
           incidenciaLabel: incidencia?.label ?? null,
@@ -288,44 +309,86 @@ export class ExcelConverterService {
           salida: sal ? this.formatNominaTime(sal) : '—',
           entradaMissing: !ent,
           salidaMissing: !sal,
+          entradaFilled: false,
+          salidaFilled: false,
           nightShiftRolled: false,
         });
         return;
+      }
+
+      // Hay un punch y falta el otro → rellenar por proximidad de turno
+      // (incluye Descanso/Permiso/Vacaciones con punch: hay intención de trabajo).
+      let effectiveEnt = ent;
+      let effectiveSal = sal;
+      let entradaFilled = false;
+      let salidaFilled = false;
+      let shiftPattern: NominaShiftPattern | null = null;
+      const tipParts: string[] = [];
+
+      if (ent && !sal) {
+        const filled = this.fillNominaSalidaFromEntrada(dayDate, ent);
+        effectiveSal = filled.sal;
+        salidaFilled = true;
+        shiftPattern = filled.pattern;
+        tipParts.push(
+          `Falta Sal.: rellenada (${this.describeNominaShiftPattern(filled.pattern)}). Usuario rellenado.`,
+        );
+      } else if (sal && !ent) {
+        const filled = this.fillNominaEntradaFromSalida(dayDate, sal);
+        effectiveEnt = filled.ent;
+        entradaFilled = true;
+        shiftPattern = filled.pattern;
+        tipParts.push(
+          `Falta Ent.: rellenada (${this.describeNominaShiftPattern(filled.pattern)}). Usuario rellenado.`,
+        );
       }
 
       let nightShiftRolled = false;
       let salidaErp: string | null = null;
       let entradaErp: string | null = null;
 
-      if (ent) {
-        const entrada = this.combineNominaDateTime(dayDate, ent);
+      if (effectiveEnt) {
+        const entrada = this.combineNominaDateTime(dayDate, effectiveEnt);
         entradaErp = this.formatErpFecha(entrada);
-        rows.push(this.buildErpRow(currentEmpId, entradaErp, 'ENTRADA'));
+        rows.push(
+          this.buildErpRow(currentEmpId, entradaErp, 'ENTRADA', {
+            rellenado: entradaFilled,
+          }),
+        );
       }
 
-      if (sal) {
+      if (effectiveSal) {
         let salidaBase = new Date(dayDate.getTime());
         // Turno nocturno: Sal. más temprano que Ent. → día siguiente (ej. 7PM→2AM).
         // Si ese día siguiente es el día mayor del archivo, applyOvernightSalidaCap
         // lo baja a 11:59:00 PM del día de entrada.
-        if (ent && sal.h * 60 + sal.m < ent.h * 60 + ent.m) {
+        if (
+          effectiveEnt &&
+          effectiveSal.h * 60 + effectiveSal.m < effectiveEnt.h * 60 + effectiveEnt.m
+        ) {
           salidaBase.setDate(salidaBase.getDate() + 1);
           nightShiftRolled = true;
         }
-        const salida = this.combineNominaDateTime(salidaBase, sal);
+        const salida = this.combineNominaDateTime(salidaBase, effectiveSal);
         salidaErp = this.formatErpFecha(salida);
-        rows.push(this.buildErpRow(currentEmpId, salidaErp, 'SALIDA'));
+        rows.push(
+          this.buildErpRow(currentEmpId, salidaErp, 'SALIDA', {
+            rellenado: salidaFilled,
+          }),
+        );
       }
 
-      const complete = !!(ent && sal);
-      const tipParts: string[] = [];
-      if (!ent) tipParts.push('Falta Ent.; solo se exporta SALIDA.');
-      if (!sal) tipParts.push('Falta Sal.; solo se exporta ENTRADA.');
       if (nightShiftRolled) {
         tipParts.push('Salida en madrugada (día siguiente respecto a la entrada).');
       }
 
-      if (!complete) {
+      const status: NominaRowStatus = entradaFilled
+        ? 'filled_entrada'
+        : salidaFilled
+          ? 'filled_salida'
+          : 'complete';
+
+      if (entradaFilled || salidaFilled) {
         issues.push({
           rowNumber,
           employeeId: currentEmpId,
@@ -336,7 +399,7 @@ export class ExcelConverterService {
 
       nominaPreview.push({
         rowNumber,
-        status: complete ? 'complete' : 'incomplete',
+        status,
         tooltip: tipParts.length ? tipParts.join(' ') : null,
         id: currentEmpId,
         nombre: currentEmpName,
@@ -345,7 +408,12 @@ export class ExcelConverterService {
         salida: salidaErp ?? '—',
         entradaMissing: !ent,
         salidaMissing: !sal,
+        entradaFilled,
+        salidaFilled,
         nightShiftRolled,
+        incidencia: incidencia?.key ?? null,
+        incidenciaLabel: incidencia?.label ?? null,
+        shiftPattern,
       });
     });
 
@@ -713,7 +781,7 @@ export class ExcelConverterService {
     employeeId: string,
     fecha: string,
     tipo: 'ENTRADA' | 'SALIDA',
-    opts?: { midnightAdjusted?: boolean },
+    opts?: { midnightAdjusted?: boolean; rellenado?: boolean },
   ): ErpRow {
     return {
       CVE_EMPL: this.clip(employeeId, LEN.CVE_EMPL),
@@ -722,7 +790,127 @@ export class ExcelConverterService {
       CVE_SUC: this.clip(FIXED_SUC, LEN.CVE_SUC),
       TIPO: this.clip(tipo, LEN.TIPO) as 'ENTRADA' | 'SALIDA',
       midnightAdjusted: opts?.midnightAdjusted || undefined,
+      rellenado: opts?.rellenado || undefined,
     };
+  }
+
+  /**
+   * Proximidad de entrada (Checador viejo):
+   * - cerca de 9:00 → salida = entrada + 16 horas
+   * - cerca de 16:00 → salida = 23:30 mismo día
+   * - cerca de 20:00 → salida = 03:00 día siguiente
+   */
+  private fillNominaSalidaFromEntrada(
+    dayDate: Date,
+    ent: { h: number; m: number; s: number },
+  ): {
+    sal: { h: number; m: number; s: number };
+    pattern: NominaShiftPattern;
+  } {
+    const pattern = this.nearestNominaEntradaPattern(ent);
+    if (pattern === 'cerca_9') {
+      const entrada = this.combineNominaDateTime(dayDate, ent);
+      const salida = new Date(entrada.getTime() + 16 * 60 * 60 * 1000);
+      return {
+        sal: { h: salida.getHours(), m: salida.getMinutes(), s: salida.getSeconds() },
+        pattern,
+      };
+    }
+    if (pattern === 'cerca_16') {
+      return { sal: { h: 23, m: 30, s: 0 }, pattern };
+    }
+    return { sal: { h: 3, m: 0, s: 0 }, pattern };
+  }
+
+  /**
+   * Regla inversa: hay Sal. y falta Ent. → inferir entrada según patrón de turno.
+   */
+  private fillNominaEntradaFromSalida(
+    dayDate: Date,
+    sal: { h: number; m: number; s: number },
+  ): {
+    ent: { h: number; m: number; s: number };
+    pattern: NominaShiftPattern;
+  } {
+    const pattern = this.nearestNominaSalidaPattern(sal);
+    if (pattern === 'cerca_9') {
+      // Salida puede estar en madrugada del día siguiente respecto al día de la fila.
+      let salidaBase = new Date(dayDate.getTime());
+      if (sal.h * 60 + sal.m < 12 * 60) {
+        salidaBase.setDate(salidaBase.getDate() + 1);
+      }
+      const salida = this.combineNominaDateTime(salidaBase, sal);
+      const entrada = new Date(salida.getTime() - 16 * 60 * 60 * 1000);
+      return {
+        ent: { h: entrada.getHours(), m: entrada.getMinutes(), s: entrada.getSeconds() },
+        pattern,
+      };
+    }
+    if (pattern === 'cerca_16') {
+      return { ent: { h: 16, m: 0, s: 0 }, pattern };
+    }
+    return { ent: { h: 20, m: 0, s: 0 }, pattern };
+  }
+
+  private nearestNominaEntradaPattern(t: {
+    h: number;
+    m: number;
+    s: number;
+  }): NominaShiftPattern {
+    const mins = t.h * 60 + t.m;
+    const anchors: { pattern: NominaShiftPattern; mins: number }[] = [
+      { pattern: 'cerca_9', mins: 9 * 60 },
+      { pattern: 'cerca_16', mins: 16 * 60 },
+      { pattern: 'cerca_20', mins: 20 * 60 },
+    ];
+    let best = anchors[0];
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const a of anchors) {
+      const dist = Math.abs(mins - a.mins);
+      if (dist < bestDist) {
+        best = a;
+        bestDist = dist;
+      }
+    }
+    return best.pattern;
+  }
+
+  /**
+   * Clasifica Sal. por proximidad a las salidas típicas de cada patrón:
+   * 9→(+16h ≈ 01:00), 16→23:30, 20→03:00.
+   */
+  private nearestNominaSalidaPattern(t: {
+    h: number;
+    m: number;
+    s: number;
+  }): NominaShiftPattern {
+    const mins = t.h * 60 + t.m;
+    const anchors: { pattern: NominaShiftPattern; mins: number }[] = [
+      { pattern: 'cerca_9', mins: 1 * 60 },
+      { pattern: 'cerca_16', mins: 23 * 60 + 30 },
+      { pattern: 'cerca_20', mins: 3 * 60 },
+    ];
+    let best = anchors[0];
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const a of anchors) {
+      const dist = this.circularMinuteDistance(mins, a.mins);
+      if (dist < bestDist) {
+        best = a;
+        bestDist = dist;
+      }
+    }
+    return best.pattern;
+  }
+
+  private circularMinuteDistance(a: number, b: number): number {
+    const diff = Math.abs(a - b) % (24 * 60);
+    return Math.min(diff, 24 * 60 - diff);
+  }
+
+  private describeNominaShiftPattern(pattern: NominaShiftPattern): string {
+    if (pattern === 'cerca_9') return 'cerca de 9:00 → Ent.+16h';
+    if (pattern === 'cerca_16') return 'cerca de 16:00 → Sal. 23:30';
+    return 'cerca de 20:00 → Sal. 03:00 día siguiente';
   }
 
   private toMinutesOfDay(parts: {
