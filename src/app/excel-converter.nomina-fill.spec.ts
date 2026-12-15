@@ -25,7 +25,7 @@ describe('ExcelConverterService · Checador viejo relleno', () => {
     return row;
   }
 
-  it('cerca de 9:00 → Sal. = Ent. + 16 horas y marca usuario rellenado', () => {
+  it('cerca de 8–9:00 → Sal. = 16:00 mismo día y marca usuario rellenado', () => {
     const result = svc.convertNominaMatrix([
       empRow('100', 'EMP TEST'),
       dayRow('Mi 25-Nov-26', '09:00', ''),
@@ -36,14 +36,28 @@ describe('ExcelConverterService · Checador viejo relleno', () => {
     expect(preview?.salidaFilled).toBe(true);
     expect(preview?.entradaFilled).toBe(false);
     expect(preview?.shiftPattern).toBe('cerca_9');
-    // 09:00 + 16h = 01:00 día siguiente
-    expect(preview?.salida).toContain('01:00:00 AM');
-    expect(preview?.salida).toContain('26/11/2026');
+    expect(preview?.salida).toContain('04:00:00 PM');
+    expect(preview?.salida).toContain('25/11/2026');
+    expect(preview?.nightShiftRolled).toBe(false);
 
     const salidaErp = result.rows.find((r) => r.TIPO === 'SALIDA');
     expect(salidaErp?.rellenado).toBe(true);
     const entradaErp = result.rows.find((r) => r.TIPO === 'ENTRADA');
     expect(entradaErp?.rellenado).toBeFalsy();
+  });
+
+  it('Ent. ~07:54 (bug reportado) → Sal. 16:00, no +16h', () => {
+    const result = svc.convertNominaMatrix([
+      empRow('466', 'MANANA'),
+      dayRow('Ju 26-Nov-26', '07:54', ''),
+    ]);
+
+    const preview = result.nominaPreview?.[0];
+    expect(preview?.status).toBe('filled_salida');
+    expect(preview?.shiftPattern).toBe('cerca_9');
+    expect(preview?.salida).toContain('26/11/2026');
+    expect(preview?.salida).toContain('04:00:00 PM');
+    expect(preview?.salida).not.toContain('11:54:00 PM');
   });
 
   it('cerca de 16:00 → Sal. = 23:30 mismo día', () => {
@@ -73,6 +87,20 @@ describe('ExcelConverterService · Checador viejo relleno', () => {
     expect(preview?.salida).toContain('03:00:00 AM');
   });
 
+  it('hay Sal. cerca de 16:00 y falta Ent. → Ent. = 09:00', () => {
+    const result = svc.convertNominaMatrix([
+      empRow('105', 'REV 9'),
+      dayRow('Mi 25-Nov-26', '', '16:00'),
+    ]);
+
+    const preview = result.nominaPreview?.[0];
+    expect(preview?.status).toBe('filled_entrada');
+    expect(preview?.shiftPattern).toBe('cerca_9');
+    expect(preview?.entrada).toContain('09:00:00 AM');
+    expect(preview?.entrada).toContain('25/11/2026');
+    expect(result.rows.find((r) => r.TIPO === 'ENTRADA')?.rellenado).toBe(true);
+  });
+
   it('hay Sal. cerca de 23:30 y falta Ent. → Ent. = 16:00', () => {
     const result = svc.convertNominaMatrix([
       empRow('103', 'REV 16'),
@@ -98,18 +126,6 @@ describe('ExcelConverterService · Checador viejo relleno', () => {
     expect(preview?.shiftPattern).toBe('cerca_20');
     expect(preview?.entrada).toContain('08:00:00 PM');
     expect(preview?.nightShiftRolled).toBe(true);
-  });
-
-  it('hay Sal. cerca de 01:00 y falta Ent. → Ent. = Sal. − 16h (cerca de 9)', () => {
-    const result = svc.convertNominaMatrix([
-      empRow('105', 'REV 9'),
-      dayRow('Mi 25-Nov-26', '', '01:00'),
-    ]);
-
-    const preview = result.nominaPreview?.[0];
-    expect(preview?.status).toBe('filled_entrada');
-    expect(preview?.shiftPattern).toBe('cerca_9');
-    expect(preview?.entrada).toContain('09:00:00 AM');
   });
 
   it('Descanso sin Ent./Sal. no se rellena', () => {
