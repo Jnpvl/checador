@@ -796,7 +796,7 @@ export class ExcelConverterService {
 
   /**
    * Proximidad de entrada (Checador viejo):
-   * - cerca de 9:00 → salida = entrada + 16 horas
+   * - cerca de 8–9:00 → salida = 16:00 mismo día
    * - cerca de 16:00 → salida = 23:30 mismo día
    * - cerca de 20:00 → salida = 03:00 día siguiente
    */
@@ -809,12 +809,7 @@ export class ExcelConverterService {
   } {
     const pattern = this.nearestNominaEntradaPattern(ent);
     if (pattern === 'cerca_9') {
-      const entrada = this.combineNominaDateTime(dayDate, ent);
-      const salida = new Date(entrada.getTime() + 16 * 60 * 60 * 1000);
-      return {
-        sal: { h: salida.getHours(), m: salida.getMinutes(), s: salida.getSeconds() },
-        pattern,
-      };
+      return { sal: { h: 16, m: 0, s: 0 }, pattern };
     }
     if (pattern === 'cerca_16') {
       return { sal: { h: 23, m: 30, s: 0 }, pattern };
@@ -834,17 +829,7 @@ export class ExcelConverterService {
   } {
     const pattern = this.nearestNominaSalidaPattern(sal);
     if (pattern === 'cerca_9') {
-      // Salida puede estar en madrugada del día siguiente respecto al día de la fila.
-      let salidaBase = new Date(dayDate.getTime());
-      if (sal.h * 60 + sal.m < 12 * 60) {
-        salidaBase.setDate(salidaBase.getDate() + 1);
-      }
-      const salida = this.combineNominaDateTime(salidaBase, sal);
-      const entrada = new Date(salida.getTime() - 16 * 60 * 60 * 1000);
-      return {
-        ent: { h: entrada.getHours(), m: entrada.getMinutes(), s: entrada.getSeconds() },
-        pattern,
-      };
+      return { ent: { h: 9, m: 0, s: 0 }, pattern };
     }
     if (pattern === 'cerca_16') {
       return { ent: { h: 16, m: 0, s: 0 }, pattern };
@@ -877,7 +862,7 @@ export class ExcelConverterService {
 
   /**
    * Clasifica Sal. por proximidad a las salidas típicas de cada patrón:
-   * 9→(+16h ≈ 01:00), 16→23:30, 20→03:00.
+   * 9→16:00, 16→23:30, 20→03:00.
    */
   private nearestNominaSalidaPattern(t: {
     h: number;
@@ -886,7 +871,7 @@ export class ExcelConverterService {
   }): NominaShiftPattern {
     const mins = t.h * 60 + t.m;
     const anchors: { pattern: NominaShiftPattern; mins: number }[] = [
-      { pattern: 'cerca_9', mins: 1 * 60 },
+      { pattern: 'cerca_9', mins: 16 * 60 },
       { pattern: 'cerca_16', mins: 23 * 60 + 30 },
       { pattern: 'cerca_20', mins: 3 * 60 },
     ];
@@ -908,7 +893,7 @@ export class ExcelConverterService {
   }
 
   private describeNominaShiftPattern(pattern: NominaShiftPattern): string {
-    if (pattern === 'cerca_9') return 'cerca de 9:00 → Ent.+16h';
+    if (pattern === 'cerca_9') return 'cerca de 8–9:00 → Sal. 16:00';
     if (pattern === 'cerca_16') return 'cerca de 16:00 → Sal. 23:30';
     return 'cerca de 20:00 → Sal. 03:00 día siguiente';
   }
