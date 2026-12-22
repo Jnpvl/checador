@@ -55,6 +55,14 @@ export class App {
   /** Asistencia + Incidencias juntos; origen aparte. Abiertos por defecto. */
   protected readonly tarjetaExportBlocksOpen = signal(true);
   protected readonly tarjetaOrigenOpen = signal(true);
+  /** Filtros de la tabla de origen (solo vista; no afectan exports). */
+  protected readonly tarjetaOrigenIdFilter = signal('');
+  protected readonly tarjetaOrigenTurnoFilter = signal('');
+  protected readonly tarjetaOrigenDeptoFilter = signal('');
+  /** Filtros preview incidencias (solo vista; download usa el set completo). */
+  protected readonly tarjetaIncidenciaEmplFilter = signal('');
+  /** '' = todas; '__empty__' = sin CVE_INC; else clave. */
+  protected readonly tarjetaIncidenciaClaveFilter = signal('');
   protected readonly activeImport = signal<AppTab>('checador');
   protected readonly nominaFilter = signal<NominaFilter>('all');
   protected readonly checadorFilter = signal<ChecadorFilter>('all');
@@ -219,14 +227,232 @@ export class App {
     return view ? this.converter.convertTarjetaIncidencias(view) : [];
   });
   protected readonly hasTarjetaIncidencias = computed(() => this.tarjetaIncidencias().length > 0);
+
+  protected readonly tarjetaIncidenciaHasFilters = computed(() => {
+    return (
+      !!this.tarjetaIncidenciaEmplFilter().trim() || !!this.tarjetaIncidenciaClaveFilter()
+    );
+  });
+
+  /** Opciones CVE_INC presentes en el set (incl. sin clave). */
+  protected readonly tarjetaIncidenciaClaveOptions = computed(() => {
+    const rows = this.tarjetaIncidencias();
+    const byClave = new Map<string, string>();
+    let hasEmpty = false;
+    for (const row of rows) {
+      const clave = (row.clave ?? '').trim();
+      if (!clave) {
+        hasEmpty = true;
+        continue;
+      }
+      if (!byClave.has(clave)) {
+        byClave.set(clave, row.tipoPermiso?.trim() || clave);
+      }
+    }
+    const options = [...byClave.entries()]
+      .map(([value, nombre]) => ({
+        value,
+        label: nombre && nombre !== value ? `${value} · ${nombre}` : value,
+      }))
+      .sort((a, b) =>
+        a.value.localeCompare(b.value, undefined, { numeric: true, sensitivity: 'base' }),
+      );
+    if (hasEmpty) {
+      options.unshift({ value: '__empty__', label: 'Sin clave' });
+    }
+    return options;
+  });
+
+  protected readonly tarjetaIncidenciasFiltered = computed<TarjetaIncidenciaRow[]>(() => {
+    const rows = this.tarjetaIncidencias();
+    const emplQ = this.tarjetaIncidenciaEmplFilter().trim().toLowerCase();
+    const claveQ = this.tarjetaIncidenciaClaveFilter();
+    if (!emplQ && !claveQ) return rows;
+
+    return rows.filter((row) => {
+      if (emplQ) {
+        const id = (row.id ?? '').trim().toLowerCase();
+        if (!id.includes(emplQ)) return false;
+      }
+      if (claveQ === '__empty__') {
+        if ((row.clave ?? '').trim()) return false;
+      } else if (claveQ) {
+        if ((row.clave ?? '').trim() !== claveQ) return false;
+      }
+      return true;
+    });
+  });
+
+  protected clearTarjetaIncidenciaFilters(): void {
+    this.tarjetaIncidenciaEmplFilter.set('');
+    this.tarjetaIncidenciaClaveFilter.set('');
+  }
+
+  /** Nombre canónico del catálogo si hay clave; si no, texto de Tipo de permiso. */
+  protected tarjetaIncidenciaNombre(row: TarjetaIncidenciaRow): string {
+    const clave = (row.clave ?? '').trim();
+    if (clave) {
+      const hit = this.incidenciaClaves.find((item) => item.clave === clave);
+      if (hit) return hit.nombre;
+    }
+    return (row.tipoPermiso ?? '').trim() || '—';
+  }
+
   /** Origen con fichajes rellenados visibles (amarillo). */
   protected readonly tarjetaOrigenRows = computed<TarjetaOrigenDisplayRow[]>(() => {
     const view = this.tarjetaView();
     return view ? this.converter.buildTarjetaOrigenDisplay(view) : [];
   });
-  protected tarjetaNota(row: { TIPO: string; rellenado?: boolean }): string {
-    if (!row.rellenado) return '—';
-    return row.TIPO === 'ENTRADA' ? 'entrada rellenada' : 'salida rellenada';
+
+  /** Índices de columnas reales usadas por filtros de origen. */
+  private readonly tarjetaOrigenCols = computed(() => {
+    const headers = this.tarjetaView()?.headers ?? [];
+    return {
+      id: this.findTarjetaHeaderIndex(headers, 'id'),
+      departamento: this.findTarjetaHeaderIndex(headers, 'departamento'),
+      horario: this.findTarjetaHeaderIndex(headers, 'horario'),
+      horaInicio: this.findTarjetaHeaderIndex(headers, 'hora de inicio del trabajo'),
+      horaFinal: this.findTarjetaHeaderIndex(headers, 'hora final del trabajo'),
+    };
+  });
+
+  /** Desde esta columna (inclusive) el origen se centra; -1 si no existe. */
+  protected readonly tarjetaOrigenCenterFromCol = computed(
+    () => this.tarjetaOrigenCols().horaInicio,
+  );
+
+  protected tarjetaOrigenCellCentered(colIndex: number): boolean {
+    const from = this.tarjetaOrigenCenterFromCol();
+    return from >= 0 && colIndex >= from;
+  }
+
+  protected readonly tarjetaOrigenHasFilters = computed(() => {
+    return (
+      !!this.tarjetaOrigenIdFilter().trim() ||
+      !!this.tarjetaOrigenTurnoFilter() ||
+      !!this.tarjetaOrigenDeptoFilter()
+    );
+  });
+
+  /** Opciones únicas de turno: Horario, o inicio–final si no hay nombre de horario. */
+  protected readonly tarjetaOrigenTurnoOptions = computed(() => {
+    const view = this.tarjetaView();
+    if (!view) return [] as { value: string; label: string }[];
+    const cols = this.tarjetaOrigenCols();
+    const byValue = new Map<string, string>();
+    for (const row of view.rows) {
+      const { value, label } = this.tarjetaTurnoFromCells(row, cols);
+      if (!value) continue;
+      if (!byValue.has(value)) byValue.set(value, label);
+    }
+    return [...byValue.entries()]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es'));
+  });
+
+  protected readonly tarjetaOrigenDeptoOptions = computed(() => {
+    const view = this.tarjetaView();
+    const deptoIdx = this.tarjetaOrigenCols().departamento;
+    if (!view || deptoIdx < 0) return [] as string[];
+    const values = new Set<string>();
+    for (const row of view.rows) {
+      const depto = (row[deptoIdx] ?? '').trim();
+      if (depto) values.add(depto);
+    }
+    return [...values].sort((a, b) => a.localeCompare(b, 'es'));
+  });
+
+  protected readonly tarjetaOrigenFilteredRows = computed<TarjetaOrigenDisplayRow[]>(() => {
+    const rows = this.tarjetaOrigenRows();
+    const cols = this.tarjetaOrigenCols();
+    const idQ = this.tarjetaOrigenIdFilter().trim().toLowerCase();
+    const turnoQ = this.tarjetaOrigenTurnoFilter();
+    const deptoQ = this.tarjetaOrigenDeptoFilter();
+    if (!idQ && !turnoQ && !deptoQ) return rows;
+
+    return rows.filter((row) => {
+      if (idQ) {
+        const id = (cols.id >= 0 ? row.cells[cols.id] : '')?.trim().toLowerCase() ?? '';
+        if (!id.includes(idQ)) return false;
+      }
+      if (deptoQ) {
+        const depto = (cols.departamento >= 0 ? row.cells[cols.departamento] : '')?.trim() ?? '';
+        if (depto !== deptoQ) return false;
+      }
+      if (turnoQ) {
+        const { value } = this.tarjetaTurnoFromCells(row.cells, cols);
+        if (value !== turnoQ) return false;
+      }
+      return true;
+    });
+  });
+
+  protected clearTarjetaOrigenFilters(): void {
+    this.tarjetaOrigenIdFilter.set('');
+    this.tarjetaOrigenTurnoFilter.set('');
+    this.tarjetaOrigenDeptoFilter.set('');
+  }
+
+  private resetTarjetaOrigenFilters(): void {
+    this.clearTarjetaOrigenFilters();
+    this.clearTarjetaIncidenciaFilters();
+  }
+
+  private findTarjetaHeaderIndex(headers: string[], expected: string): number {
+    const want = this.normalizeTarjetaHeader(expected);
+    return headers.findIndex((header) => this.normalizeTarjetaHeader(header) === want);
+  }
+
+  private normalizeTarjetaHeader(value: string): string {
+    return value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[._]/g, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private tarjetaTurnoFromCells(
+    cells: string[],
+    cols: {
+      horario: number;
+      horaInicio: number;
+      horaFinal: number;
+    },
+  ): { value: string; label: string } {
+    const horario = (cols.horario >= 0 ? cells[cols.horario] : '')?.trim() ?? '';
+    const inicio = (cols.horaInicio >= 0 ? cells[cols.horaInicio] : '')?.trim() ?? '';
+    const final = (cols.horaFinal >= 0 ? cells[cols.horaFinal] : '')?.trim() ?? '';
+    const window =
+      inicio || final ? `${inicio || '—'}–${final || '—'}` : '';
+
+    if (horario) {
+      return {
+        value: `h:${horario}`,
+        label: window ? `${horario} · ${window}` : horario,
+      };
+    }
+    if (window) {
+      return { value: `t:${inicio}|${final}`, label: window };
+    }
+    return { value: '', label: '' };
+  }
+
+  protected tarjetaNota(row: {
+    TIPO: string;
+    rellenado?: boolean;
+    midnightAdjusted?: boolean;
+  }): string {
+    const parts: string[] = [];
+    if (row.rellenado) {
+      parts.push(row.TIPO === 'ENTRADA' ? 'entrada rellenada' : 'salida rellenada');
+    }
+    if (row.midnightAdjusted) {
+      parts.push('madrugada → 11:59 PM');
+    }
+    return parts.length ? parts.join(' · ') : '—';
   }
   protected readonly nominaSummary = computed(() => {
     const rows = this.nominaPreview();
@@ -475,6 +701,7 @@ export class App {
         try {
           const view = await this.converter.parseTarjetaFile(file);
           this.fileName.set(file.name);
+          this.resetTarjetaOrigenFilters();
           this.tarjetaView.set(view);
           this.result.set(this.converter.convertTarjetaAttendance(view));
           if (!view.headers.length && !view.rows.length && !view.preamble.length) {

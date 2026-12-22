@@ -189,16 +189,20 @@ export const TARJETA_INCIDENCIA_CATALOG: ReadonlyArray<TarjetaIncidenciaCatalogE
   { clave: '6', nombre: 'Incapacidad - maternidad' },
   { clave: '7', nombre: 'Retardos' },
   { clave: '13', nombre: 'Prima dominical' },
-  { clave: '14', nombre: 'Dia de descanso laborado' },
+  { clave: '14', nombre: 'Dia de descanso laborado',aliases: ['14 DIA DE DESCANSO LABORADO'] },
   { clave: '15', nombre: 'Dia de descanso obligatorio laborado' },
   { clave: '16', nombre: 'Pension alimenticia' },
   {
     clave: '17',
     nombre: 'Vacaciones disfrutadas',
     // No mapear “VACACIONES” solo (choca con clave 20). Solo textos con DISFRUTADAS / “17 …”.
-    aliases: ['17 VACACIONES DISFRUTADAS', 'VACACIONES DISFRUTADAS'],
+    aliases: ['17 VACACIONES DISFRUTADAS'],
   },
-  { clave: '18', nombre: 'Septimo dia' },
+  {
+    clave: '18',
+    nombre: 'Septimo dia',
+    aliases: ['18 SEPTIMO DÍA'],
+  },
   { clave: '19', nombre: 'Falta por sancion' },
   { clave: '20', nombre: 'Vacaciones trabajadas' },
 ];
@@ -473,17 +477,20 @@ export class ExcelConverterService {
 
   /**
    * Incidencias: Tipo de permiso → catálogo, más Retardos (clave 7) si entrada >15 min tarde.
+   * Horario = DESCANSO → CVE_INC 18 (séptimo día). Sin regla 14.
    * Una fila por día/permiso de origen. CANTINC = 1. Sin agrupar.
    */
   convertTarjetaIncidencias(view: TarjetaSheetView): TarjetaIncidenciaRow[] {
     const idIdx = this.findTarjetaColumn(view.headers, 'id');
     const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
     const permisoIdx = this.findTarjetaColumn(view.headers, 'tipo de permiso');
+    const horarioIdx = this.findTarjetaColumn(view.headers, 'horario');
     const entradaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la entrada');
     const horaInicioIdx = this.findTarjetaColumn(view.headers, 'hora de inicio del trabajo');
     const catalog = this.buildTarjetaIncidenciaLookup();
 
     const rows: TarjetaIncidenciaRow[] = [];
+
     for (const row of view.rows) {
       const id = idIdx >= 0 ? this.asText(row[idIdx]) : '';
       const fecha = fechaIdx >= 0 ? this.asText(row[fechaIdx]) : '';
@@ -518,7 +525,20 @@ export class ExcelConverterService {
           tipoPermiso: 'Retardos',
         });
       }
+
+      const horario = horarioIdx >= 0 ? this.asText(row[horarioIdx]) : '';
+      if (this.isTarjetaHorarioDescanso(horario)) {
+        rows.push({
+          id,
+          clave: '18',
+          fecha,
+          cantinc: '1',
+          obsinc: '',
+          tipoPermiso: '18 SEPTIMO DÍA',
+        });
+      }
     }
+
     // UI + export: CVE_EMPL, luego FECHINC ascendente (emp1 19, emp1 20, emp2 19).
     rows.sort((a, b) => {
       const byEmpl = a.id.localeCompare(b.id, undefined, {
@@ -531,6 +551,12 @@ export class ExcelConverterService {
       return ta - tb;
     });
     return rows;
+  }
+
+  /** Columna Horario de origen: valor DESCANSO (case/espacios ignorados). */
+  private isTarjetaHorarioDescanso(horario: string): boolean {
+    if (!horario || this.isMissingToken(horario)) return false;
+    return this.normalizeIncidenciaName(horario) === 'descanso';
   }
 
   /** Entrada real >15 minutos después de Hora de inicio (estricto). Sin punch o sin horario → false. */

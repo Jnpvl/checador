@@ -235,7 +235,8 @@
 
               @if (hasData()) {
                 <div class="mt-4 overflow-hidden rounded-lg border border-line">
-                  <div class="max-h-[28rem] overflow-auto">
+                  <!-- max-h mayor que Incidencias (28rem) para compensar la barra de filtros -->
+                  <div class="max-h-[34rem] overflow-auto">
                     <table class="w-full min-w-[40rem] border-collapse text-left text-sm">
                       <thead class="border-b border-line bg-brand-blue text-white">
                         <tr>
@@ -251,18 +252,28 @@
                         @for (row of rows(); track $index) {
                           <tr
                             class="border-b border-line/70 last:border-0"
-                            [class.bg-warn-bg/50]="!!row.rellenado"
+                            [class.bg-warn-bg/50]="!!row.rellenado && !row.midnightAdjusted"
+                            [style.background-color]="row.midnightAdjusted ? '#fff3e0' : null"
                           >
                             <td class="px-3 py-2 text-ink">{{ row.CVE_EMPL }}</td>
-                            <td class="px-3 py-2 text-ink">{{ row.FECHA }}</td>
+                            <td
+                              class="px-3 py-2 text-ink"
+                              [class.font-semibold]="!!row.midnightAdjusted"
+                              [class.text-brand-blue]="!!row.midnightAdjusted"
+                            >
+                              {{ row.FECHA }}
+                            </td>
                             <td class="px-3 py-2 text-ink">{{ row.LUGAR }}</td>
                             <td class="px-3 py-2 text-ink">{{ row.CVE_SUC }}</td>
                             <td class="px-3 py-2 text-ink">{{ row.TIPO }}</td>
                             <td class="px-3 py-2">
-                              @if (row.rellenado) {
-                                <span class="text-xs font-semibold text-warn">{{
-                                  tarjetaNota(row)
-                                }}</span>
+                              @if (row.rellenado || row.midnightAdjusted) {
+                                <span
+                                  class="text-xs font-semibold"
+                                  [class.text-warn]="!!row.rellenado && !row.midnightAdjusted"
+                                  [class.text-brand-blue]="!!row.midnightAdjusted"
+                                  >{{ tarjetaNota(row) }}</span
+                                >
                               } @else {
                                 <span class="text-ink-soft">—</span>
                               }
@@ -288,7 +299,7 @@
                     Export: CVE_EMPL, CVE_INC, FECHINC, CANTINC, OBSINC.
                   </p>
                   <p class="mt-2 text-sm text-ink">
-                    <span class="font-semibold">{{ tarjetaIncidencias().length }}</span>
+                    <span class="font-semibold">{{ tarjetaIncidenciasFiltered().length }}</span>
                     fila(s) de incidencias
                   </p>
                 </div>
@@ -303,26 +314,69 @@
               </div>
 
               @if (hasTarjetaIncidencias()) {
-                <div class="mt-4 overflow-hidden rounded-lg border border-line">
+                <div class="mt-4 flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface px-3 py-3">
+                  <label class="flex min-w-[8rem] flex-1 flex-col gap-1 text-xs font-medium text-ink-soft">
+                    CVE_EMPL
+                    <input
+                      type="search"
+                      class="rounded-md border border-line bg-panel px-3 py-2 text-sm font-normal text-ink outline-none transition focus:border-brand-blue"
+                      placeholder="Empleado"
+                      [value]="tarjetaIncidenciaEmplFilter()"
+                      (input)="tarjetaIncidenciaEmplFilter.set($any($event.target).value)"
+                    />
+                  </label>
+                  <label class="flex min-w-[10rem] flex-1 flex-col gap-1 text-xs font-medium text-ink-soft">
+                    CVE_INC / tipo
+                    <select
+                      class="rounded-md border border-line bg-panel px-3 py-2 text-sm font-normal text-ink outline-none transition focus:border-brand-blue"
+                      [value]="tarjetaIncidenciaClaveFilter()"
+                      (change)="tarjetaIncidenciaClaveFilter.set($any($event.target).value)"
+                    >
+                      <option value="">Todas</option>
+                      @for (opt of tarjetaIncidenciaClaveOptions(); track opt.value) {
+                        <option [value]="opt.value">{{ opt.label }}</option>
+                      }
+                    </select>
+                  </label>
+                  @if (tarjetaIncidenciaHasFilters()) {
+                    <button
+                      type="button"
+                      class="shrink-0 rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface"
+                      (click)="clearTarjetaIncidenciaFilters()"
+                    >
+                      Limpiar
+                    </button>
+                  }
+                </div>
+
+                <div class="mt-3 overflow-hidden rounded-lg border border-line">
                   <div class="max-h-[28rem] overflow-auto">
-                    <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+                    <table class="w-full min-w-[42rem] border-collapse text-left text-sm">
                       <thead class="border-b border-line bg-brand-blue text-white">
                         <tr>
                           <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">CVE_EMPL</th>
                           <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">CVE_INC</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">Nombre</th>
                           <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">FECHINC</th>
                           <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">CANTINC</th>
                           <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">OBSINC</th>
                         </tr>
                       </thead>
                       <tbody>
-                        @for (row of tarjetaIncidencias(); track $index) {
+                        @for (row of tarjetaIncidenciasFiltered(); track $index) {
                           <tr class="border-b border-line/70 last:border-0">
                             <td class="px-3 py-2 text-ink">{{ row.id }}</td>
                             <td class="px-3 py-2 text-ink">{{ row.clave || '—' }}</td>
+                            <td class="px-3 py-2 text-ink">{{ tarjetaIncidenciaNombre(row) }}</td>
                             <td class="px-3 py-2 text-ink">{{ row.fecha }}</td>
                             <td class="px-3 py-2 text-ink">{{ row.cantinc }}</td>
                             <td class="px-3 py-2 text-ink-soft">{{ row.obsinc || '—' }}</td>
+                          </tr>
+                        } @empty {
+                          <tr>
+                            <td class="px-3 py-8 text-center text-sm text-ink-soft" colspan="6">
+                              Ninguna fila coincide con los filtros.
+                            </td>
                           </tr>
                         }
                       </tbody>
@@ -357,6 +411,65 @@
               </button>
             </div>
             @if (tarjetaOrigenOpen()) {
+              <div
+                class="mt-3 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-panel px-3 py-3 shadow-sm"
+              >
+                <label class="flex min-w-[9rem] flex-1 flex-col gap-1 text-xs font-medium text-ink-soft">
+                  Número de empleado
+                  <input
+                    type="search"
+                    class="rounded-md border border-line bg-surface px-3 py-2 text-sm font-normal text-ink outline-none transition focus:border-brand-blue"
+                    placeholder="ID"
+                    [value]="tarjetaOrigenIdFilter()"
+                    (input)="tarjetaOrigenIdFilter.set($any($event.target).value)"
+                  />
+                </label>
+                <label class="flex min-w-[11rem] flex-1 flex-col gap-1 text-xs font-medium text-ink-soft">
+                  Turno
+                  <select
+                    class="rounded-md border border-line bg-surface px-3 py-2 text-sm font-normal text-ink outline-none transition focus:border-brand-blue"
+                    [value]="tarjetaOrigenTurnoFilter()"
+                    (change)="tarjetaOrigenTurnoFilter.set($any($event.target).value)"
+                  >
+                    <option value="">Todos</option>
+                    @for (opt of tarjetaOrigenTurnoOptions(); track opt.value) {
+                      <option [value]="opt.value">{{ opt.label }}</option>
+                    }
+                  </select>
+                </label>
+                <label class="flex min-w-[11rem] flex-1 flex-col gap-1 text-xs font-medium text-ink-soft">
+                  Departamento
+                  <select
+                    class="rounded-md border border-line bg-surface px-3 py-2 text-sm font-normal text-ink outline-none transition focus:border-brand-blue"
+                    [value]="tarjetaOrigenDeptoFilter()"
+                    (change)="tarjetaOrigenDeptoFilter.set($any($event.target).value)"
+                  >
+                    <option value="">Todos</option>
+                    @for (depto of tarjetaOrigenDeptoOptions(); track depto) {
+                      <option [value]="depto">{{ depto }}</option>
+                    }
+                  </select>
+                </label>
+                <div class="flex shrink-0 items-center gap-2 pb-0.5">
+                  <p class="text-xs text-ink-soft">
+                    {{ tarjetaOrigenFilteredRows().length }}
+                    @if (tarjetaOrigenHasFilters()) {
+                      de {{ tarjetaOrigenRows().length }}
+                    }
+                    fila(s)
+                  </p>
+                  @if (tarjetaOrigenHasFilters()) {
+                    <button
+                      type="button"
+                      class="rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs font-semibold text-ink transition hover:bg-surface"
+                      (click)="clearTarjetaOrigenFilters()"
+                    >
+                      Limpiar
+                    </button>
+                  }
+                </div>
+              </div>
+
               <div class="mt-3 overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
                 <div class="max-h-[40rem] overflow-auto">
                   <table class="w-full min-w-[72rem] border-collapse text-left text-sm">
@@ -365,6 +478,7 @@
                         @for (header of tarjetaView()!.headers; track $index) {
                           <th
                             class="sticky top-0 z-10 whitespace-nowrap bg-brand-blue px-3 py-3 font-semibold"
+                            [class.text-center]="tarjetaOrigenCellCentered($index)"
                           >
                             {{ header }}
                           </th>
@@ -372,11 +486,12 @@
                       </tr>
                     </thead>
                     <tbody>
-                      @for (row of tarjetaOrigenRows(); track $index) {
+                      @for (row of tarjetaOrigenFilteredRows(); track $index) {
                         <tr class="border-b border-line/70 last:border-0">
                           @for (cell of row.cells; track $index) {
                             <td
                               class="whitespace-nowrap px-3 py-2 text-ink"
+                              [class.text-center]="tarjetaOrigenCellCentered($index)"
                               [class.bg-warn-bg]="row.filled[$index]"
                               [class.font-semibold]="row.filled[$index]"
                               [class.text-warn]="row.filled[$index]"
@@ -384,6 +499,15 @@
                               {{ cell || '—' }}
                             </td>
                           }
+                        </tr>
+                      } @empty {
+                        <tr>
+                          <td
+                            class="px-3 py-8 text-center text-sm text-ink-soft"
+                            [attr.colspan]="tarjetaView()!.headers.length"
+                          >
+                            Ninguna fila coincide con los filtros.
+                          </td>
                         </tr>
                       }
                     </tbody>
