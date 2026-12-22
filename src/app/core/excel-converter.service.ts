@@ -358,7 +358,7 @@ export class ExcelConverterService {
    * Asistencia ERP desde la tarjeta (alineado a High Link):
    * - Fichajes reales; faltante se rellena con Hora de inicio/final del trabajo (`rellenado`).
    * - Sin entrada ni salida → no hay filas de asistencia ese día.
-   * - Entrada real >15 min después de Hora de inicio → no asistencia (va a incidencias Retardos/7).
+   * - Entrada real >15 min después de Hora de inicio → igual se exporta asistencia; Retardos/7 va a incidencias.
    * - Luego overnight / 11:59 (mismos helpers que High Link).
    */
   convertTarjetaAttendance(view: TarjetaSheetView): ConversionResult {
@@ -386,18 +386,6 @@ export class ExcelConverterService {
           employeeId: '',
           employeeName: '',
           message: 'Falta ID del empleado; se omitió la fila completa.',
-        });
-        return;
-      }
-
-      // Retardo estricto >15 min: no asistencia ese día.
-      if (this.isTarjetaLateEntrada(entradaRaw, horaInicioRaw, fecha)) {
-        issues.push({
-          rowNumber,
-          employeeId,
-          employeeName: employeeId,
-          message:
-            'Entrada con retardo >15 min respecto a Hora de inicio; sin asistencia (incidencia Retardos/7).',
         });
         return;
       }
@@ -597,7 +585,7 @@ export class ExcelConverterService {
   /**
    * Tabla de origen (UI): si se rellenó entrada/salida desde el horario,
    * muestra ese valor en la celda de fichaje y marca `filled` para resaltar en amarillo.
-   * No aplica en retardo >15 min ni cuando faltan ambos fichajes.
+   * No aplica cuando faltan ambos fichajes.
    */
   buildTarjetaOrigenDisplay(view: TarjetaSheetView): TarjetaOrigenDisplayRow[] {
     const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
@@ -614,10 +602,6 @@ export class ExcelConverterService {
       const salidaRaw = salidaIdx >= 0 ? row[salidaIdx] : '';
       const horaInicioRaw = horaInicioIdx >= 0 ? row[horaInicioIdx] : '';
       const horaFinalRaw = horaFinalIdx >= 0 ? row[horaFinalIdx] : '';
-
-      if (this.isTarjetaLateEntrada(entradaRaw, horaInicioRaw, fecha)) {
-        return { cells, filled };
-      }
 
       const entradaPunch = this.normalizeToErpFecha(entradaRaw, fecha);
       const salidaPunch = this.normalizeToErpFecha(salidaRaw, fecha);
