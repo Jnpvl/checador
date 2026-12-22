@@ -643,13 +643,14 @@ export class ExcelConverterService {
 
   /**
    * Incidencias AlphaERP (BIFF5):
-   * CVE_EMPL carácter, CVE_INC numérico, FECHINC fecha Excel, CANTINC numérico, OBSINC carácter.
+   * CVE_EMPL carácter, CVE_INC numérico, FECHINC fecha Excel, CANTINC numérico.
    */
   buildTarjetaIncidenciasWorkbook(rows: TarjetaIncidenciaRow[]) {
-    const headers = ['CVE_EMPL', 'CVE_INC', 'FECHINC', 'CANTINC', 'OBSINC'];
+    const headers = ['CVE_EMPL', 'CVE_INC', 'FECHINC', 'CANTINC'];
+    const formats = ['@', '0', 'm/d/yy', '0'];
     const worksheet: XLSX.WorkSheet = {};
     headers.forEach((header, c) => {
-      worksheet[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: header, z: '@' };
+      worksheet[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: header, z: formats[c] };
     });
     rows.forEach((row, index) => {
       const r = index + 1;
@@ -676,20 +677,14 @@ export class ExcelConverterService {
         v: Number.isFinite(cant) ? cant : 1,
         z: '0',
       };
-      // OBSINC — carácter
-      worksheet[XLSX.utils.encode_cell({ r, c: 4 })] = {
-        t: 's',
-        v: this.clip(row.obsinc, 250),
-        z: '@',
-      };
     });
     worksheet['!ref'] = XLSX.utils.encode_range({
       s: { r: 0, c: 0 },
       e: { r: rows.length, c: headers.length - 1 },
     });
-    worksheet['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 24 }];
+    worksheet['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 14 }, { wch: 10 }];
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Incidencias');
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
     return workbook;
   }
 
