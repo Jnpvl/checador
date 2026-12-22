@@ -478,6 +478,7 @@ export class ExcelConverterService {
   /**
    * Incidencias: Tipo de permiso → catálogo, más Retardos (clave 7) si entrada >15 min tarde.
    * Horario = DESCANSO → CVE_INC 18 (séptimo día). Sin regla 14.
+   * Sin fichaje entrada ni salida → CVE_INC 1 (falta), salvo si hay Tipo de permiso.
    * Una fila por día/permiso de origen. CANTINC = 1. Sin agrupar.
    */
   convertTarjetaIncidencias(view: TarjetaSheetView): TarjetaIncidenciaRow[] {
@@ -486,6 +487,7 @@ export class ExcelConverterService {
     const permisoIdx = this.findTarjetaColumn(view.headers, 'tipo de permiso');
     const horarioIdx = this.findTarjetaColumn(view.headers, 'horario');
     const entradaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la entrada');
+    const salidaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la salida');
     const horaInicioIdx = this.findTarjetaColumn(view.headers, 'hora de inicio del trabajo');
     const catalog = this.buildTarjetaIncidenciaLookup();
 
@@ -496,11 +498,13 @@ export class ExcelConverterService {
       const fecha = fechaIdx >= 0 ? this.asText(row[fechaIdx]) : '';
       const fechaRaw = fechaIdx >= 0 ? row[fechaIdx] : '';
       const entradaRaw = entradaIdx >= 0 ? row[entradaIdx] : '';
+      const salidaRaw = salidaIdx >= 0 ? row[salidaIdx] : '';
       const horaInicioRaw = horaInicioIdx >= 0 ? row[horaInicioIdx] : '';
       const late = this.isTarjetaLateEntrada(entradaRaw, horaInicioRaw, fechaRaw);
 
       const tipoPermiso = permisoIdx >= 0 ? this.asText(row[permisoIdx]) : '';
-      if (tipoPermiso && !this.isMissingToken(tipoPermiso)) {
+      const hasPermiso = !!tipoPermiso && !this.isMissingToken(tipoPermiso);
+      if (hasPermiso) {
         const isRetardosPermiso = this.normalizeIncidenciaName(tipoPermiso) === 'retardos';
         // Evita duplicar Retardos si ya sale por la regla de >15 min.
         if (!(late && isRetardosPermiso)) {
@@ -535,6 +539,20 @@ export class ExcelConverterService {
           cantinc: '1',
           obsinc: '',
           tipoPermiso: '18 SEPTIMO DÍA',
+        });
+      }
+
+      const entradaPunch = this.normalizeToErpFecha(entradaRaw, fechaRaw);
+      const salidaPunch = this.normalizeToErpFecha(salidaRaw, fechaRaw);
+      // Falta no justificada: sin checadas y sin Tipo de permiso.
+      if (!entradaPunch && !salidaPunch && !hasPermiso) {
+        rows.push({
+          id,
+          clave: '1',
+          fecha,
+          cantinc: '1',
+          obsinc: '',
+          tipoPermiso: 'Falta no justificada',
         });
       }
     }

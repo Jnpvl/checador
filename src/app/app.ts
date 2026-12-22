@@ -59,6 +59,11 @@ export class App {
   protected readonly tarjetaOrigenIdFilter = signal('');
   protected readonly tarjetaOrigenTurnoFilter = signal('');
   protected readonly tarjetaOrigenDeptoFilter = signal('');
+  /**
+   * Filtro origen por incidencias relacionadas (ID+fecha).
+   * '' = todas; '__none__' = sin incidencia; '__empty__' = incidencia sin CVE_INC; else clave.
+   */
+  protected readonly tarjetaOrigenIncidenciaFilter = signal('');
   /** Filtros preview incidencias (solo vista; download usa el set completo). */
   protected readonly tarjetaIncidenciaEmplFilter = signal('');
   /** '' = todas; '__empty__' = sin CVE_INC; else clave. */
@@ -309,6 +314,7 @@ export class App {
     const headers = this.tarjetaView()?.headers ?? [];
     return {
       id: this.findTarjetaHeaderIndex(headers, 'id'),
+      fecha: this.findTarjetaHeaderIndex(headers, 'fecha'),
       departamento: this.findTarjetaHeaderIndex(headers, 'departamento'),
       horario: this.findTarjetaHeaderIndex(headers, 'horario'),
       horaInicio: this.findTarjetaHeaderIndex(headers, 'hora de inicio del trabajo'),
@@ -330,7 +336,8 @@ export class App {
     return (
       !!this.tarjetaOrigenIdFilter().trim() ||
       !!this.tarjetaOrigenTurnoFilter() ||
-      !!this.tarjetaOrigenDeptoFilter()
+      !!this.tarjetaOrigenDeptoFilter() ||
+      !!this.tarjetaOrigenIncidenciaFilter()
     );
   });
 
@@ -362,13 +369,67 @@ export class App {
     return [...values].sort((a, b) => a.localeCompare(b, 'es'));
   });
 
+  /**
+   * Opciones CVE_INC / tipo presentes en incidencias relacionadas al origen.
+   * Incluye “Sin incidencia” y “Sin clave” cuando aplica.
+   */
+  protected readonly tarjetaOrigenIncidenciaOptions = computed(() => {
+    const byClave = new Map<string, string>();
+    let hasEmpty = false;
+    for (const row of this.tarjetaIncidencias()) {
+      const clave = (row.clave ?? '').trim();
+      if (!clave) {
+        hasEmpty = true;
+        continue;
+      }
+      if (!byClave.has(clave)) {
+        byClave.set(clave, row.tipoPermiso?.trim() || clave);
+      }
+    }
+    const options: { value: string; label: string }[] = [
+      { value: '__none__', label: 'Sin incidencia' },
+    ];
+    if (hasEmpty) {
+      options.push({ value: '__empty__', label: 'Sin clave' });
+    }
+    options.push(
+      ...[...byClave.entries()]
+        .map(([value, nombre]) => ({
+          value,
+          label: nombre && nombre !== value ? `${value} · ${nombre}` : value,
+        }))
+        .sort((a, b) =>
+          a.value.localeCompare(b.value, undefined, { numeric: true, sensitivity: 'base' }),
+        ),
+    );
+    return options;
+  });
+
+  /** Claves de incidencia por ID+fecha de origen (vacío = sin incidencia). */
+  private readonly tarjetaOrigenIncidenciaIndex = computed(() => {
+    const index = new Map<string, Set<string>>();
+    for (const row of this.tarjetaIncidencias()) {
+      const key = this.tarjetaOrigenIncidenciaKey(row.id, row.fecha);
+      let set = index.get(key);
+      if (!set) {
+        set = new Set<string>();
+        index.set(key, set);
+      }
+      set.add((row.clave ?? '').trim());
+    }
+    return index;
+  });
+
   protected readonly tarjetaOrigenFilteredRows = computed<TarjetaOrigenDisplayRow[]>(() => {
     const rows = this.tarjetaOrigenRows();
     const cols = this.tarjetaOrigenCols();
     const idQ = this.tarjetaOrigenIdFilter().trim().toLowerCase();
     const turnoQ = this.tarjetaOrigenTurnoFilter();
     const deptoQ = this.tarjetaOrigenDeptoFilter();
-    if (!idQ && !turnoQ && !deptoQ) return rows;
+    const incidenciaQ = this.tarjetaOrigenIncidenciaFilter();
+    if (!idQ && !turnoQ && !deptoQ && !incidenciaQ) return rows;
+
+    const incidenciaIndex = incidenciaQ ? this.tarjetaOrigenIncidenciaIndex() : null;
 
     return rows.filter((row) => {
       if (idQ) {
@@ -383,6 +444,18 @@ export class App {
         const { value } = this.tarjetaTurnoFromCells(row.cells, cols);
         if (value !== turnoQ) return false;
       }
+      if (incidenciaQ && incidenciaIndex) {
+        const id = (cols.id >= 0 ? row.cells[cols.id] : '')?.trim() ?? '';
+        const fecha = (cols.fecha >= 0 ? row.cells[cols.fecha] : '')?.trim() ?? '';
+        const claves = incidenciaIndex.get(this.tarjetaOrigenIncidenciaKey(id, fecha));
+        if (incidenciaQ === '__none__') {
+          if (claves && claves.size > 0) return false;
+        } else if (incidenciaQ === '__empty__') {
+          if (!claves?.has('')) return false;
+        } else if (!claves?.has(incidenciaQ)) {
+          return false;
+        }
+      }
       return true;
     });
   });
@@ -391,6 +464,11 @@ export class App {
     this.tarjetaOrigenIdFilter.set('');
     this.tarjetaOrigenTurnoFilter.set('');
     this.tarjetaOrigenDeptoFilter.set('');
+    this.tarjetaOrigenIncidenciaFilter.set('');
+  }
+
+  private tarjetaOrigenIncidenciaKey(id: string, fecha: string): string {
+    return `${(id ?? '').trim().toLowerCase()}|${(fecha ?? '').trim()}`;
   }
 
   private resetTarjetaOrigenFilters(): void {
