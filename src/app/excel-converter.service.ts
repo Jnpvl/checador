@@ -127,6 +127,82 @@ export interface ConversionResult {
   nominaPreview?: NominaPreviewRow[];
 }
 
+/** Vista de solo lectura: Tarjeta de registro de tiempo total. */
+export interface TarjetaSheetView {
+  sheetName: string;
+  /** Filas de título / metadatos encima de la tabla. */
+  preamble: string[];
+  headers: string[];
+  rows: string[][];
+}
+
+/** Tabla de origen con valores rellenados visibles (solo UI). */
+export interface TarjetaOrigenDisplayRow {
+  cells: string[];
+  /** true = celda mostrada por relleno de horario (amarillo). */
+  filled: boolean[];
+}
+
+/** Archivo que no corresponde al formato de Tarjeta de registro de tiempo total. */
+export class TarjetaFormatError extends Error {
+  constructor(message = 'archivo incorrecto') {
+    super(message);
+    this.name = 'TarjetaFormatError';
+  }
+}
+
+/**
+ * Fila de incidencias (export/preview ERP):
+ * CVE_EMPL, CVE_INC, FECHINC, CANTINC, OBSINC.
+ * Una fila por día/permiso de origen. CANTINC = 1.
+ */
+export interface TarjetaIncidenciaRow {
+  /** CVE_EMPL */
+  id: string;
+  /** CVE_INC (vacía si no hay match de catálogo). */
+  clave: string;
+  /** FECHINC */
+  fecha: string;
+  /** CANTINC: siempre 1 por fila de origen. */
+  cantinc: string;
+  /** OBSINC: opcional; vacío por ahora. */
+  obsinc: string;
+  /** Texto de permiso (UI). */
+  tipoPermiso: string;
+}
+
+export type TarjetaIncidenciaCatalogEntry = {
+  clave: string;
+  /** Nombre canónico del catálogo amarillo (no se reescribe). */
+  nombre: string;
+  /** Nombres alternos del Excel que mapean a la misma clave. */
+  aliases?: readonly string[];
+};
+
+/** Catálogo amarillo de incidencias. Nombres exactos + aliases opcionales. */
+export const TARJETA_INCIDENCIA_CATALOG: ReadonlyArray<TarjetaIncidenciaCatalogEntry> = [
+  { clave: '1', nombre: 'Falta no justificada' },
+  { clave: '2', nombre: 'Permiso sin goce de sueldo' },
+  { clave: '3', nombre: 'Permiso con goce de sueldo' },
+  { clave: '4', nombre: 'Incapacidad - enfermedad general' },
+  { clave: '5', nombre: 'Incapacidad - riesgo de trabajo' },
+  { clave: '6', nombre: 'Incapacidad - maternidad' },
+  { clave: '7', nombre: 'Retardos' },
+  { clave: '13', nombre: 'Prima dominical' },
+  { clave: '14', nombre: 'Dia de descanso laborado' },
+  { clave: '15', nombre: 'Dia de descanso obligatorio laborado' },
+  { clave: '16', nombre: 'Pension alimenticia' },
+  {
+    clave: '17',
+    nombre: 'Vacaciones disfrutadas',
+    // No mapear “VACACIONES” solo (choca con clave 20). Solo textos con DISFRUTADAS / “17 …”.
+    aliases: ['17 VACACIONES DISFRUTADAS', 'VACACIONES DISFRUTADAS'],
+  },
+  { clave: '18', nombre: 'Septimo dia' },
+  { clave: '19', nombre: 'Falta por sancion' },
+  { clave: '20', nombre: 'Vacaciones trabajadas' },
+];
+
 const FIXED_LUGAR = 'GENERAL';
 const FIXED_SUC = 'MAT';
 
@@ -210,6 +286,433 @@ export class ExcelConverterService {
     return this.applyMidnightSalidaAdjustment(
       this.applyOvernightSalidaCap(this.convertNominaMatrix(matrix)),
     );
+  }
+
+  /**
+   * Lee "Tarjeta de registro de tiempo total" tal cual:
+   * conserva el bloque de título y muestra las columnas reales de la hoja.
+   * Rechaza High Link, Checador viejo u otros formatos.
+   */
+  async parseTarjetaFile(file: File): Promise<TarjetaSheetView> {
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+    const sheetName = workbook.SheetNames[0];
+    if (!sheetName) {
+      throw new Error('El archivo no contiene hojas.');
+    }
+    const sheet = workbook.Sheets[sheetName];
+    const matrix = XLSX.utils.sheet_to_json<(string | number | Date | boolean | null)[]>(
+      sheet,
+      {
+        header: 1,
+        defval: '',
+        raw: false,
+      },
+    );
+    const textRows = matrix.map((row) => (row ?? []).map((cell) => this.tarjetaCellText(cell)));
+    const headerIndex = textRows.findIndex((row) => row.filter(Boolean).length >= 3);
+
+    if (headerIndex < 0) {
+      throw new TarjetaFormatError();
+    }
+
+    const rawHeaders = textRows[headerIndex] ?? [];
+    let lastHeader = rawHeaders.length - 1;
+    while (lastHeader >= 0 && !rawHeaders[lastHeader]) {
+      lastHeader -= 1;
+    }
+    const headers = rawHeaders.slice(0, lastHeader + 1);
+    const preamble = textRows
+      .slice(0, headerIndex)
+      .map((row) => row.filter(Boolean).join(' · '))
+      .filter(Boolean);
+    const rows = textRows
+      .slice(headerIndex + 1)
+      .filter((row) => row.some(Boolean))
+      .map((row) => headers.map((_, index) => row[index] ?? ''));
+
+    const view: TarjetaSheetView = { sheetName, preamble, headers, rows };
+    if (!this.isTarjetaFormat(view)) {
+      throw new TarjetaFormatError();
+    }
+    return view;
+  }
+
+  /** Columnas mínimas de fichaje + permiso (no título ni nombre de archivo). */
+  private isTarjetaFormat(view: TarjetaSheetView): boolean {
+    const required = [
+      'id',
+      'fecha',
+      'hora de fichaje a la entrada',
+      'hora de fichaje a la salida',
+      'tipo de permiso',
+    ];
+    return required.every((name) => this.findTarjetaColumn(view.headers, name) >= 0);
+  }
+
+  /**
+   * Asistencia ERP desde la tarjeta (alineado a High Link):
+   * - Fichajes reales; faltante se rellena con Hora de inicio/final del trabajo (`rellenado`).
+   * - Sin entrada ni salida → no hay filas de asistencia ese día.
+   * - Entrada real >15 min después de Hora de inicio → no asistencia (va a incidencias Retardos/7).
+   * - Luego overnight / 11:59 (mismos helpers que High Link).
+   */
+  convertTarjetaAttendance(view: TarjetaSheetView): ConversionResult {
+    const idIdx = this.findTarjetaColumn(view.headers, 'id');
+    const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
+    const entradaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la entrada');
+    const salidaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la salida');
+    const horaInicioIdx = this.findTarjetaColumn(view.headers, 'hora de inicio del trabajo');
+    const horaFinalIdx = this.findTarjetaColumn(view.headers, 'hora final del trabajo');
+    const rows: ErpRow[] = [];
+    const issues: ConversionIssue[] = [];
+
+    view.rows.forEach((row, index) => {
+      const rowNumber = index + 1;
+      const employeeId = idIdx >= 0 ? this.asText(row[idIdx]) : '';
+      const fecha = fechaIdx >= 0 ? row[fechaIdx] : '';
+      const entradaRaw = entradaIdx >= 0 ? row[entradaIdx] : '';
+      const salidaRaw = salidaIdx >= 0 ? row[salidaIdx] : '';
+      const horaInicioRaw = horaInicioIdx >= 0 ? row[horaInicioIdx] : '';
+      const horaFinalRaw = horaFinalIdx >= 0 ? row[horaFinalIdx] : '';
+
+      if (!employeeId) {
+        issues.push({
+          rowNumber,
+          employeeId: '',
+          employeeName: '',
+          message: 'Falta ID del empleado; se omitió la fila completa.',
+        });
+        return;
+      }
+
+      // Retardo estricto >15 min: no asistencia ese día.
+      if (this.isTarjetaLateEntrada(entradaRaw, horaInicioRaw, fecha)) {
+        issues.push({
+          rowNumber,
+          employeeId,
+          employeeName: employeeId,
+          message:
+            'Entrada con retardo >15 min respecto a Hora de inicio; sin asistencia (incidencia Retardos/7).',
+        });
+        return;
+      }
+
+      const entradaPunch = this.normalizeToErpFecha(entradaRaw, fecha);
+      const salidaPunch = this.normalizeToErpFecha(salidaRaw, fecha);
+
+      // Ambos vacíos/`--` → sin asistencia (permisos van por incidencias).
+      if (!entradaPunch && !salidaPunch) {
+        return;
+      }
+
+      // Ambas checadas reales.
+      if (entradaPunch && salidaPunch) {
+        rows.push(this.buildErpRow(employeeId, entradaPunch, 'ENTRADA'));
+        rows.push(this.buildErpRow(employeeId, salidaPunch, 'SALIDA'));
+        return;
+      }
+
+      // Solo entrada → rellenar salida con Hora final (como High Link).
+      if (entradaPunch && !salidaPunch) {
+        const salidaFilled = this.normalizeToErpFecha(horaFinalRaw, fecha);
+        if (salidaFilled) {
+          rows.push(this.buildErpRow(employeeId, entradaPunch, 'ENTRADA'));
+          rows.push(
+            this.buildErpRow(employeeId, salidaFilled, 'SALIDA', { rellenado: true }),
+          );
+          issues.push({
+            rowNumber,
+            employeeId,
+            employeeName: employeeId,
+            message: 'Sin fichaje de salida: se usó Hora final del trabajo para SALIDA.',
+          });
+          return;
+        }
+        issues.push({
+          rowNumber,
+          employeeId,
+          employeeName: employeeId,
+          message: 'Tiene ENTRADA pero no SALIDA ni Hora final del trabajo; no se exporta.',
+        });
+        return;
+      }
+
+      // Solo salida → rellenar entrada con Hora de inicio (como High Link).
+      const entradaFilled = this.normalizeToErpFecha(horaInicioRaw, fecha);
+      if (salidaPunch && entradaFilled) {
+        rows.push(
+          this.buildErpRow(employeeId, entradaFilled, 'ENTRADA', { rellenado: true }),
+        );
+        rows.push(this.buildErpRow(employeeId, salidaPunch, 'SALIDA'));
+        issues.push({
+          rowNumber,
+          employeeId,
+          employeeName: employeeId,
+          message: 'Sin fichaje de entrada: se usó Hora de inicio del trabajo para ENTRADA.',
+        });
+        return;
+      }
+
+      issues.push({
+        rowNumber,
+        employeeId,
+        employeeName: employeeId,
+        message: 'Tiene SALIDA pero no ENTRADA ni Hora de inicio del trabajo; no se exporta.',
+      });
+    });
+
+    return this.applyMidnightSalidaAdjustment(
+      this.applyOvernightSalidaCap({
+        rows,
+        issues,
+        sourceRowCount: view.rows.length,
+      }),
+    );
+  }
+
+  /**
+   * Incidencias: Tipo de permiso → catálogo, más Retardos (clave 7) si entrada >15 min tarde.
+   * Una fila por día/permiso de origen. CANTINC = 1. Sin agrupar.
+   */
+  convertTarjetaIncidencias(view: TarjetaSheetView): TarjetaIncidenciaRow[] {
+    const idIdx = this.findTarjetaColumn(view.headers, 'id');
+    const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
+    const permisoIdx = this.findTarjetaColumn(view.headers, 'tipo de permiso');
+    const entradaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la entrada');
+    const horaInicioIdx = this.findTarjetaColumn(view.headers, 'hora de inicio del trabajo');
+    const catalog = this.buildTarjetaIncidenciaLookup();
+
+    const rows: TarjetaIncidenciaRow[] = [];
+    for (const row of view.rows) {
+      const id = idIdx >= 0 ? this.asText(row[idIdx]) : '';
+      const fecha = fechaIdx >= 0 ? this.asText(row[fechaIdx]) : '';
+      const fechaRaw = fechaIdx >= 0 ? row[fechaIdx] : '';
+      const entradaRaw = entradaIdx >= 0 ? row[entradaIdx] : '';
+      const horaInicioRaw = horaInicioIdx >= 0 ? row[horaInicioIdx] : '';
+      const late = this.isTarjetaLateEntrada(entradaRaw, horaInicioRaw, fechaRaw);
+
+      const tipoPermiso = permisoIdx >= 0 ? this.asText(row[permisoIdx]) : '';
+      if (tipoPermiso && !this.isMissingToken(tipoPermiso)) {
+        const isRetardosPermiso = this.normalizeIncidenciaName(tipoPermiso) === 'retardos';
+        // Evita duplicar Retardos si ya sale por la regla de >15 min.
+        if (!(late && isRetardosPermiso)) {
+          rows.push({
+            id,
+            clave: catalog.get(this.normalizeIncidenciaName(tipoPermiso)) ?? '',
+            fecha,
+            cantinc: '1',
+            obsinc: '',
+            tipoPermiso,
+          });
+        }
+      }
+
+      if (late) {
+        rows.push({
+          id,
+          clave: '7',
+          fecha,
+          cantinc: '1',
+          obsinc: '',
+          tipoPermiso: 'Retardos',
+        });
+      }
+    }
+    // UI + export: CVE_EMPL, luego FECHINC ascendente (emp1 19, emp1 20, emp2 19).
+    rows.sort((a, b) => {
+      const byEmpl = a.id.localeCompare(b.id, undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      });
+      if (byEmpl !== 0) return byEmpl;
+      const ta = this.parseFlexibleDate(a.fecha)?.getTime() ?? Number.POSITIVE_INFINITY;
+      const tb = this.parseFlexibleDate(b.fecha)?.getTime() ?? Number.POSITIVE_INFINITY;
+      return ta - tb;
+    });
+    return rows;
+  }
+
+  /** Entrada real >15 minutos después de Hora de inicio (estricto). Sin punch o sin horario → false. */
+  private isTarjetaLateEntrada(
+    entradaRaw: unknown,
+    horaInicioRaw: unknown,
+    fecha: unknown,
+  ): boolean {
+    const entrada = this.normalizeToErpFecha(entradaRaw, fecha);
+    const inicio = this.normalizeToErpFecha(horaInicioRaw, fecha);
+    if (!entrada || !inicio) return false;
+    const ep = this.parseErpFechaToParts(entrada);
+    const ip = this.parseErpFechaToParts(inicio);
+    if (!ep || !ip) return false;
+    // toMinutesOfDay returns seconds since midnight.
+    return this.toMinutesOfDay(ep) - this.toMinutesOfDay(ip) > 15 * 60;
+  }
+
+  /**
+   * Tabla de origen (UI): si se rellenó entrada/salida desde el horario,
+   * muestra ese valor en la celda de fichaje y marca `filled` para resaltar en amarillo.
+   * No aplica en retardo >15 min ni cuando faltan ambos fichajes.
+   */
+  buildTarjetaOrigenDisplay(view: TarjetaSheetView): TarjetaOrigenDisplayRow[] {
+    const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
+    const entradaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la entrada');
+    const salidaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la salida');
+    const horaInicioIdx = this.findTarjetaColumn(view.headers, 'hora de inicio del trabajo');
+    const horaFinalIdx = this.findTarjetaColumn(view.headers, 'hora final del trabajo');
+
+    return view.rows.map((row) => {
+      const cells = [...row];
+      const filled = cells.map(() => false);
+      const fecha = fechaIdx >= 0 ? row[fechaIdx] : '';
+      const entradaRaw = entradaIdx >= 0 ? row[entradaIdx] : '';
+      const salidaRaw = salidaIdx >= 0 ? row[salidaIdx] : '';
+      const horaInicioRaw = horaInicioIdx >= 0 ? row[horaInicioIdx] : '';
+      const horaFinalRaw = horaFinalIdx >= 0 ? row[horaFinalIdx] : '';
+
+      if (this.isTarjetaLateEntrada(entradaRaw, horaInicioRaw, fecha)) {
+        return { cells, filled };
+      }
+
+      const entradaPunch = this.normalizeToErpFecha(entradaRaw, fecha);
+      const salidaPunch = this.normalizeToErpFecha(salidaRaw, fecha);
+      if (!entradaPunch && !salidaPunch) {
+        return { cells, filled };
+      }
+
+      if (entradaPunch && !salidaPunch && salidaIdx >= 0) {
+        const salidaFilled = this.normalizeToErpFecha(horaFinalRaw, fecha);
+        if (salidaFilled) {
+          const display = this.asText(horaFinalRaw) || this.erpTimeDisplay(salidaFilled);
+          cells[salidaIdx] = display;
+          filled[salidaIdx] = true;
+        }
+      }
+
+      if (!entradaPunch && salidaPunch && entradaIdx >= 0) {
+        const entradaFilled = this.normalizeToErpFecha(horaInicioRaw, fecha);
+        if (entradaFilled) {
+          const display = this.asText(horaInicioRaw) || this.erpTimeDisplay(entradaFilled);
+          cells[entradaIdx] = display;
+          filled[entradaIdx] = true;
+        }
+      }
+
+      return { cells, filled };
+    });
+  }
+
+  /** Hora corta desde FECHA ERP para mostrar en origen. */
+  private erpTimeDisplay(erpFecha: string): string {
+    const parts = this.parseErpFechaToParts(erpFecha);
+    if (!parts) return erpFecha;
+    const h24 = parts.hour;
+    const hh = String(h24).padStart(2, '0');
+    const mm = String(parts.minute).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  /**
+   * Incidencias AlphaERP (BIFF5):
+   * CVE_EMPL carácter, CVE_INC numérico, FECHINC fecha Excel, CANTINC numérico, OBSINC carácter.
+   */
+  buildTarjetaIncidenciasWorkbook(rows: TarjetaIncidenciaRow[]) {
+    const headers = ['CVE_EMPL', 'CVE_INC', 'FECHINC', 'CANTINC', 'OBSINC'];
+    const worksheet: XLSX.WorkSheet = {};
+    headers.forEach((header, c) => {
+      worksheet[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: header, z: '@' };
+    });
+    rows.forEach((row, index) => {
+      const r = index + 1;
+      // CVE_EMPL — carácter
+      worksheet[XLSX.utils.encode_cell({ r, c: 0 })] = {
+        t: 's',
+        v: this.clip(row.id, 10),
+        z: '@',
+      };
+      // CVE_INC — numérico (vacío si no hay clave)
+      const claveNum = Number(String(row.clave).trim());
+      if (Number.isFinite(claveNum) && String(row.clave).trim() !== '') {
+        worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = { t: 'n', v: claveNum };
+      } else {
+        worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = { t: 's', v: '', z: '@' };
+      }
+      // FECHINC — celda fecha Excel (serial + formato), no texto suelto
+      const fechaCell = this.tarjetaFechincCell(row.fecha);
+      worksheet[XLSX.utils.encode_cell({ r, c: 2 })] = fechaCell;
+      // CANTINC — numérico
+      const cant = Number(String(row.cantinc).trim());
+      worksheet[XLSX.utils.encode_cell({ r, c: 3 })] = {
+        t: 'n',
+        v: Number.isFinite(cant) ? cant : 1,
+      };
+      // OBSINC — carácter
+      worksheet[XLSX.utils.encode_cell({ r, c: 4 })] = {
+        t: 's',
+        v: this.clip(row.obsinc, 250),
+        z: '@',
+      };
+    });
+    worksheet['!ref'] = XLSX.utils.encode_range({
+      s: { r: 0, c: 0 },
+      e: { r: rows.length, c: headers.length - 1 },
+    });
+    worksheet['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 24 }];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Incidencias');
+    return workbook;
+  }
+
+  /** FECHINC como fecha Excel (número serial + z fecha). Fallback texto si no parsea. */
+  private tarjetaFechincCell(fecha: string): XLSX.CellObject {
+    const parsed = this.parseFlexibleDate(fecha);
+    if (parsed && !Number.isNaN(parsed.getTime())) {
+      const serial = this.dateToExcelSerial(parsed);
+      return { t: 'n', v: serial, z: 'dd/mm/yyyy' };
+    }
+    return { t: 's', v: this.cleanText(fecha), z: '@' };
+  }
+
+  /** Serial de fecha Excel (época 1899-12-30, día local sin hora). */
+  private dateToExcelSerial(date: Date): number {
+    const utc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    const epoch = Date.UTC(1899, 11, 30);
+    return (utc - epoch) / 86400000;
+  }
+
+  /** Excel 5.0/95 (BIFF5 / .xls), igual que asistencia High Link / Tarjeta. */
+  downloadTarjetaIncidencias(
+    rows: TarjetaIncidenciaRow[],
+    filename = 'tarjeta-incidencias.xls',
+  ): void {
+    const workbook = this.buildTarjetaIncidenciasWorkbook(rows);
+    // bookSST:true con biff5 genera .xls corrupto en SheetJS 0.18.x.
+    XLSX.writeFile(workbook, filename, {
+      bookType: 'biff5',
+      bookSST: false,
+    });
+  }
+
+  private findTarjetaColumn(headers: string[], expected: string): number {
+    const want = this.normalizeHeader(expected);
+    return headers.findIndex((header) => this.normalizeHeader(header) === want);
+  }
+
+  /** Case-insensitive; ignora espacios extra. No reescribe el nombre original. */
+  private normalizeIncidenciaName(value: string): string {
+    return value.replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  /** Nombre canónico + aliases → clave. */
+  private buildTarjetaIncidenciaLookup(): Map<string, string> {
+    const catalog = new Map<string, string>();
+    for (const item of TARJETA_INCIDENCIA_CATALOG) {
+      catalog.set(this.normalizeIncidenciaName(item.nombre), item.clave);
+      for (const alias of item.aliases ?? []) {
+        catalog.set(this.normalizeIncidenciaName(alias), item.clave);
+      }
+    }
+    return catalog;
   }
 
   private async readSheetMatrix(
@@ -1327,6 +1830,23 @@ export class ExcelConverterService {
     if (value instanceof Date) {
       // Keep ISO-ish for rare Date headers; data dates go through parseFlexibleDate.
       return value.toISOString();
+    }
+    return String(value).trim();
+  }
+
+  /** Texto de celda para la vista de tarjeta; no reescribe el valor de origen. */
+  private tarjetaCellText(value: unknown): string {
+    if (value == null) return '';
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      const dd = String(value.getDate()).padStart(2, '0');
+      const mm = String(value.getMonth() + 1).padStart(2, '0');
+      const yyyy = value.getFullYear();
+      const hh = String(value.getHours()).padStart(2, '0');
+      const min = String(value.getMinutes()).padStart(2, '0');
+      if (value.getHours() === 0 && value.getMinutes() === 0 && value.getSeconds() === 0) {
+        return `${dd}/${mm}/${yyyy}`;
+      }
+      return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
     }
     return String(value).trim();
   }

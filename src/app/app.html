@@ -23,11 +23,12 @@
   <main class="mx-auto w-full max-w-[100vw] px-3 py-8 sm:px-4 lg:px-6">
     <div class="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div
-        class="inline-flex w-full max-w-xl rounded-lg border border-line bg-panel p-1 sm:w-auto"
+        class="inline-flex w-full max-w-5xl flex-wrap rounded-lg border border-line bg-panel p-1 sm:w-auto"
         role="tablist"
-        aria-label="Tipo de checador"
+        aria-label="Vistas"
       >
-        <label
+        <button
+          type="button"
           role="tab"
           [attr.aria-selected]="activeImport() === 'checador'"
           [class]="
@@ -36,17 +37,13 @@
               ? 'bg-brand-red text-white shadow-sm'
               : 'text-ink-soft hover:bg-surface hover:text-ink')
           "
+          (click)="selectTab('checador')"
         >
           Checador High Link
-          <input
-            type="file"
-            class="sr-only"
-            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-            (change)="onChecadorInput($event)"
-          />
-        </label>
+        </button>
 
-        <label
+        <button
+          type="button"
           role="tab"
           [attr.aria-selected]="activeImport() === 'nomina'"
           [class]="
@@ -55,39 +52,80 @@
               ? 'bg-brand-blue text-white shadow-sm'
               : 'text-ink-soft hover:bg-surface hover:text-ink')
           "
+          (click)="selectTab('nomina')"
         >
           Checador viejo
-          <input
-            type="file"
-            class="sr-only"
-            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-            (change)="onNominaInput($event)"
-          />
-        </label>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="activeImport() === 'tarjeta'"
+          [class]="
+            'flex flex-1 cursor-pointer items-center justify-center rounded-md px-3 py-2.5 text-center text-sm font-semibold transition sm:flex-none sm:px-4 ' +
+            (activeImport() === 'tarjeta'
+              ? 'bg-brand-blue text-white shadow-sm'
+              : 'text-ink-soft hover:bg-surface hover:text-ink')
+          "
+          (click)="selectTab('tarjeta')"
+        >
+          Tarjeta de registro de tiempo total
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="activeImport() === 'claves'"
+          [class]="
+            'flex flex-1 cursor-pointer items-center justify-center rounded-md px-3 py-2.5 text-center text-sm font-semibold transition sm:flex-none sm:px-4 ' +
+            (activeImport() === 'claves'
+              ? 'bg-brand-blue text-white shadow-sm'
+              : 'text-ink-soft hover:bg-surface hover:text-ink')
+          "
+          (click)="selectTab('claves')"
+        >
+          Claves de incidencias
+        </button>
       </div>
 
       <div class="flex min-w-0 flex-wrap items-center gap-3">
-        @if (fileName()) {
+        @if (activeImport() !== 'claves') {
+          <label
+            class="inline-flex cursor-pointer items-center justify-center rounded-md border border-line bg-panel px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-surface"
+          >
+            Importar Excel
+            <input
+              type="file"
+              class="sr-only"
+              accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+              (change)="onActiveImportInput($event)"
+            />
+          </label>
+        }
+
+        @if (activeImport() !== 'claves' && fileName()) {
           <span class="max-w-[16rem] truncate text-sm text-ink-soft" [title]="fileName()!">
             {{ fileName() }}
           </span>
         }
 
-        @if (hasData()) {
+        @if (activeImport() !== 'claves' && activeImport() !== 'tarjeta' && hasData()) {
           <span class="text-sm text-ink-soft">
             <span class="font-semibold text-ink">{{ erpEmployeeCount() }}</span> empleados
             · <span class="font-semibold text-ink">{{ rows().length }}</span> filas
           </span>
         }
 
-        <button
-          type="button"
-          class="inline-flex items-center justify-center rounded-md border border-brand-blue bg-brand-blue px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-blue-dark disabled:cursor-not-allowed disabled:border-line disabled:bg-panel disabled:text-ink-soft disabled:opacity-100"
-          [disabled]="!hasData() || loading()"
-          (click)="download()"
-        >
-          Descargar Excel ERP
-        </button>
+        @if (activeImport() !== 'claves' && activeImport() !== 'tarjeta') {
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-md border border-brand-blue bg-brand-blue px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-blue-dark disabled:cursor-not-allowed disabled:border-line disabled:bg-panel disabled:text-ink-soft disabled:opacity-100"
+            [disabled]="!hasData() || loading()"
+            (click)="download()"
+          >
+            Descargar Excel ERP
+          </button>
+        }
       </div>
     </div>
 
@@ -95,7 +133,276 @@
       <p class="mt-4 text-sm text-danger">{{ error() }}</p>
     }
 
-    @if (hasNominaPreview()) {
+    @if (activeImport() === 'claves') {
+      <section class="mt-8">
+        <div class="mb-4">
+          <h2 class="text-lg font-semibold text-ink">Claves de incidencias</h2>
+          <p class="mt-1 max-w-3xl text-sm text-ink-soft">
+            Consulta permanente del catálogo. No requiere importar un Excel.
+            Nombre = etiqueta canónica; Alias = textos del Excel que también mapean a esa clave.
+          </p>
+        </div>
+        <div class="overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+              <thead class="border-b border-line bg-brand-blue text-white">
+                <tr>
+                  <th class="px-3 py-3 font-semibold">Clave</th>
+                  <th class="px-3 py-3 font-semibold">Nombre</th>
+                  <th class="px-3 py-3 font-semibold">Alias</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of incidenciaClaves; track item.clave) {
+                  <tr class="border-b border-line/70 last:border-0">
+                    <td class="px-3 py-2 font-semibold text-ink">{{ item.clave }}</td>
+                    <td class="px-3 py-2 text-ink">{{ item.nombre }}</td>
+                    <td class="px-3 py-2 text-ink-soft">
+                      {{
+                        item.aliases && item.aliases.length
+                          ? item.aliases.join(', ')
+                          : '—'
+                      }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    }
+
+    @if (activeImport() === 'tarjeta' && !hasTarjetaView()) {
+      <p class="mt-8 text-sm text-ink-soft">
+        Usa <span class="font-medium text-ink">Importar Excel</span> para cargar la tarjeta.
+      </p>
+    }
+
+    @if (activeImport() === 'tarjeta' && hasTarjetaView()) {
+      <section class="mt-8">
+        <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-semibold text-ink">Tarjeta de registro de tiempo total</h2>
+            @if (tarjetaView()!.preamble.length) {
+              <div class="mt-2 space-y-0.5 text-sm text-ink-soft">
+                @for (line of tarjetaView()!.preamble; track line) {
+                  <p>{{ line }}</p>
+                }
+              </div>
+            }
+            <p class="mt-2 text-xs text-ink-soft">
+              Origen: {{ tarjetaView()!.rows.length }} fila(s) ·
+              {{ tarjetaView()!.headers.length }} columna(s) · hoja {{ tarjetaView()!.sheetName }}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="inline-flex shrink-0 items-center justify-center rounded-md border border-line bg-panel px-3 py-2 text-sm font-semibold text-ink transition hover:bg-surface"
+            (click)="tarjetaExportBlocksOpen.set(!tarjetaExportBlocksOpen())"
+            [attr.aria-expanded]="tarjetaExportBlocksOpen()"
+          >
+            {{
+              tarjetaExportBlocksOpen()
+                ? 'Ocultar asistencia e incidencias'
+                : 'Mostrar asistencia e incidencias'
+            }}
+          </button>
+        </div>
+
+        @if (tarjetaExportBlocksOpen()) {
+          <div class="grid gap-6 lg:grid-cols-2">
+            <div class="flex min-w-0 flex-col rounded-xl border border-line bg-panel p-4 shadow-sm">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 class="text-base font-semibold text-ink">Asistencia (ERP)</h3>
+                  <p class="mt-1 text-xs text-ink-soft">
+                    Export: CVE_EMPL, FECHA, LUGAR, CVE_SUC, TIPO.
+                  </p>
+                  <p class="mt-2 text-sm text-ink">
+                    <span class="font-semibold">{{ rows().length }}</span> fila(s) de asistencia
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex shrink-0 items-center justify-center rounded-md border border-brand-blue bg-brand-blue px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-blue-dark disabled:cursor-not-allowed disabled:border-line disabled:bg-panel disabled:text-ink-soft"
+                  [disabled]="!hasData() || loading()"
+                  (click)="download()"
+                >
+                  Descargar asistencia (ERP)
+                </button>
+              </div>
+
+              @if (hasData()) {
+                <div class="mt-4 overflow-hidden rounded-lg border border-line">
+                  <div class="max-h-[28rem] overflow-auto">
+                    <table class="w-full min-w-[40rem] border-collapse text-left text-sm">
+                      <thead class="border-b border-line bg-brand-blue text-white">
+                        <tr>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">CVE_EMPL</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">FECHA</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">LUGAR</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">CVE_SUC</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">TIPO</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">Nota</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of rows(); track $index) {
+                          <tr
+                            class="border-b border-line/70 last:border-0"
+                            [class.bg-warn-bg/50]="!!row.rellenado"
+                          >
+                            <td class="px-3 py-2 text-ink">{{ row.CVE_EMPL }}</td>
+                            <td class="px-3 py-2 text-ink">{{ row.FECHA }}</td>
+                            <td class="px-3 py-2 text-ink">{{ row.LUGAR }}</td>
+                            <td class="px-3 py-2 text-ink">{{ row.CVE_SUC }}</td>
+                            <td class="px-3 py-2 text-ink">{{ row.TIPO }}</td>
+                            <td class="px-3 py-2">
+                              @if (row.rellenado) {
+                                <span class="text-xs font-semibold text-warn">{{
+                                  tarjetaNota(row)
+                                }}</span>
+                              } @else {
+                                <span class="text-ink-soft">—</span>
+                              }
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              } @else {
+                <p class="mt-4 rounded-lg border border-dashed border-line bg-surface px-3 py-6 text-sm text-ink-soft">
+                  No hay filas de asistencia.
+                </p>
+              }
+            </div>
+
+            <div class="flex min-w-0 flex-col rounded-xl border border-line bg-panel p-4 shadow-sm">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 class="text-base font-semibold text-ink">Incidencias</h3>
+                  <p class="mt-1 text-xs text-ink-soft">
+                    Export: CVE_EMPL, CVE_INC, FECHINC, CANTINC, OBSINC.
+                  </p>
+                  <p class="mt-2 text-sm text-ink">
+                    <span class="font-semibold">{{ tarjetaIncidencias().length }}</span>
+                    fila(s) de incidencias
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="inline-flex shrink-0 items-center justify-center rounded-md border border-brand-blue bg-brand-blue px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-blue-dark disabled:cursor-not-allowed disabled:border-line disabled:bg-panel disabled:text-ink-soft"
+                  [disabled]="!hasTarjetaIncidencias() || loading()"
+                  (click)="downloadTarjetaIncidencias()"
+                >
+                  Descargar incidencias
+                </button>
+              </div>
+
+              @if (hasTarjetaIncidencias()) {
+                <div class="mt-4 overflow-hidden rounded-lg border border-line">
+                  <div class="max-h-[28rem] overflow-auto">
+                    <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+                      <thead class="border-b border-line bg-brand-blue text-white">
+                        <tr>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">CVE_EMPL</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">CVE_INC</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">FECHINC</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">CANTINC</th>
+                          <th class="sticky top-0 z-10 bg-brand-blue px-3 py-2 font-semibold">OBSINC</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of tarjetaIncidencias(); track $index) {
+                          <tr class="border-b border-line/70 last:border-0">
+                            <td class="px-3 py-2 text-ink">{{ row.id }}</td>
+                            <td class="px-3 py-2 text-ink">{{ row.clave || '—' }}</td>
+                            <td class="px-3 py-2 text-ink">{{ row.fecha }}</td>
+                            <td class="px-3 py-2 text-ink">{{ row.cantinc }}</td>
+                            <td class="px-3 py-2 text-ink-soft">{{ row.obsinc || '—' }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              } @else {
+                <p class="mt-4 rounded-lg border border-dashed border-line bg-surface px-3 py-6 text-sm text-ink-soft">
+                  Sin tipos de permiso. No hay filas de incidencias para descargar.
+                </p>
+              }
+            </div>
+          </div>
+        }
+
+        @if (tarjetaView()!.headers.length) {
+          <div class="mt-8">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 class="text-base font-semibold text-ink-soft">Tabla de origen</h3>
+                <p class="mt-1 text-xs text-ink-soft">
+                  Referencia del Excel importado (no se descarga desde aquí).
+                </p>
+              </div>
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center justify-center rounded-md border border-line bg-panel px-3 py-2 text-sm font-semibold text-ink transition hover:bg-surface"
+                (click)="tarjetaOrigenOpen.set(!tarjetaOrigenOpen())"
+                [attr.aria-expanded]="tarjetaOrigenOpen()"
+              >
+                {{ tarjetaOrigenOpen() ? 'Ocultar tabla' : 'Mostrar tabla' }}
+              </button>
+            </div>
+            @if (tarjetaOrigenOpen()) {
+              <div class="mt-3 overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
+                <div class="max-h-[40rem] overflow-auto">
+                  <table class="w-full min-w-[72rem] border-collapse text-left text-sm">
+                    <thead class="border-b border-line bg-brand-blue text-white">
+                      <tr>
+                        @for (header of tarjetaView()!.headers; track $index) {
+                          <th
+                            class="sticky top-0 z-10 whitespace-nowrap bg-brand-blue px-3 py-3 font-semibold"
+                          >
+                            {{ header }}
+                          </th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of tarjetaOrigenRows(); track $index) {
+                        <tr class="border-b border-line/70 last:border-0">
+                          @for (cell of row.cells; track $index) {
+                            <td
+                              class="whitespace-nowrap px-3 py-2 text-ink"
+                              [class.bg-warn-bg]="row.filled[$index]"
+                              [class.font-semibold]="row.filled[$index]"
+                              [class.text-warn]="row.filled[$index]"
+                            >
+                              {{ cell || '—' }}
+                            </td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    @if (activeImport() === 'nomina' && !hasNominaPreview()) {
+      <p class="mt-8 text-sm text-ink-soft">
+        Usa <span class="font-medium text-ink">Importar Excel</span> para cargar el Checador viejo.
+      </p>
+    }
+
+    @if (activeImport() === 'nomina' && hasNominaPreview()) {
       <section class="mt-8">
         <div class="mb-4">
           <h2 class="text-lg font-semibold text-ink">Revisión · Checador viejo</h2>
@@ -169,185 +476,195 @@
           </button>
         </div>
 
-        <div class="mt-5 flex flex-wrap items-center gap-2">
-          <p class="mr-1 text-sm font-medium text-ink-soft">Filtrar por registros:</p>
-          <button
-            type="button"
-            class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
-            [class]="
-              nominaFilter() === 'all'
-                ? 'bg-brand-blue text-white'
-                : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
-            "
-            (click)="setNominaFilter('all')"
-          >
-            Todos
-          </button>
-          <button
-            type="button"
-            class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
-            [class]="
-              nominaFilter() === 'ok'
-                ? 'bg-ok text-white'
-                : 'bg-ok-bg text-ok ring-1 ring-ok/20 hover:ring-ok/40'
-            "
-            (click)="setNominaFilter('ok')"
-          >
-            Completas ({{ nominaSummary().ok }})
-          </button>
-          <button
-            type="button"
-            class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
-            [class]="
-              nominaFilter() === 'filled'
-                ? 'bg-warn text-white'
-                : 'bg-warn-bg text-warn ring-1 ring-warn/20 hover:ring-warn/40'
-            "
-            (click)="setNominaFilter('filled')"
-          >
-            Rellenadas ({{ nominaSummary().filled }})
-          </button>
-          @if (nominaSummary().partial > 0) {
+        <div class="mt-5">
+          <p class="text-sm font-medium text-ink">Tipo de registro</p>
+          <p class="mt-0.5 text-xs text-ink-soft">
+            Filtra la lista por el resultado de cada día.
+          </p>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
               class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
               [class]="
-                nominaFilter() === 'partial'
+                nominaFilter() === 'all'
+                  ? 'bg-brand-blue text-white'
+                  : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+              "
+              (click)="setNominaFilter('all')"
+            >
+              Todos
+            </button>
+            <button
+              type="button"
+              class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+              [class]="
+                nominaFilter() === 'ok'
+                  ? 'bg-ok text-white'
+                  : 'bg-ok-bg text-ok ring-1 ring-ok/20 hover:ring-ok/40'
+              "
+              (click)="setNominaFilter('ok')"
+            >
+              Completas ({{ nominaSummary().ok }})
+            </button>
+            <button
+              type="button"
+              class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+              [class]="
+                nominaFilter() === 'filled'
                   ? 'bg-warn text-white'
                   : 'bg-warn-bg text-warn ring-1 ring-warn/20 hover:ring-warn/40'
               "
-              (click)="setNominaFilter('partial')"
+              (click)="setNominaFilter('filled')"
             >
-              Solo 1 ({{ nominaSummary().partial }})
+              Rellenadas ({{ nominaSummary().filled }})
             </button>
-          }
-          <button
-            type="button"
-            class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
-            [class]="
-              nominaFilter() === 'incidencia'
-                ? 'bg-ink-soft text-white'
-                : 'bg-surface text-ink-soft ring-1 ring-line hover:text-ink'
-            "
-            (click)="setNominaFilter('incidencia')"
-          >
-            Incidencias ({{ nominaSummary().incidencias }})
-          </button>
-          <button
-            type="button"
-            class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
-            [class]="
-              nominaFilter() === 'missing'
-                ? 'bg-danger text-white'
-                : 'bg-danger-bg text-danger ring-1 ring-danger/20 hover:ring-danger/40'
-            "
-            (click)="setNominaFilter('missing')"
-          >
-            Sin horario ({{ nominaSummary().missing }})
-          </button>
-          @if (nominaSummary().madrugada > 0) {
+            @if (nominaSummary().partial > 0) {
+              <button
+                type="button"
+                class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+                [class]="
+                  nominaFilter() === 'partial'
+                    ? 'bg-warn text-white'
+                    : 'bg-warn-bg text-warn ring-1 ring-warn/20 hover:ring-warn/40'
+                "
+                (click)="setNominaFilter('partial')"
+              >
+                Solo 1 ({{ nominaSummary().partial }})
+              </button>
+            }
             <button
               type="button"
               class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
               [class]="
-                nominaFilter() === 'madrugada'
-                  ? 'bg-brand-blue text-white'
-                  : 'bg-[#fff3e0] text-brand-blue ring-1 ring-brand-blue/20'
+                nominaIncidenciaBreakdownOpen()
+                  ? 'bg-ink-soft text-white'
+                  : 'bg-surface text-ink-soft ring-1 ring-line hover:text-ink'
               "
-              (click)="setNominaFilter('madrugada')"
+              (click)="setNominaFilter('incidencia')"
             >
-              Madrugada ({{ nominaSummary().madrugada }})
+              Incidencias ({{ nominaSummary().incidencias }})
             </button>
-          }
-          @if (nominaSummary().horasExtras > 0) {
             <button
               type="button"
               class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
               [class]="
-                nominaFilter() === 'horasExtras'
-                  ? 'bg-brand-blue text-white'
-                  : 'bg-[#fff3e0] text-brand-blue ring-1 ring-brand-blue/30'
+                nominaFilter() === 'missing'
+                  ? 'bg-danger text-white'
+                  : 'bg-danger-bg text-danger ring-1 ring-danger/20 hover:ring-danger/40'
               "
-              (click)="setNominaFilter('horasExtras')"
+              (click)="setNominaFilter('missing')"
             >
-              Horas extras ({{ nominaSummary().horasExtras }})
+              Sin horario ({{ nominaSummary().missing }})
             </button>
-          }
+            @if (nominaSummary().madrugada > 0) {
+              <button
+                type="button"
+                class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+                [class]="
+                  nominaFilter() === 'madrugada'
+                    ? 'bg-brand-blue text-white'
+                    : 'bg-[#fff3e0] text-brand-blue ring-1 ring-brand-blue/20'
+                "
+                (click)="setNominaFilter('madrugada')"
+              >
+                Madrugada ({{ nominaSummary().madrugada }})
+              </button>
+            }
+            @if (nominaSummary().horasExtras > 0) {
+              <button
+                type="button"
+                class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+                [class]="
+                  nominaFilter() === 'horasExtras'
+                    ? 'bg-brand-blue text-white'
+                    : 'bg-[#fff3e0] text-brand-blue ring-1 ring-brand-blue/30'
+                "
+                (click)="setNominaFilter('horasExtras')"
+              >
+                Horas extras ({{ nominaSummary().horasExtras }})
+              </button>
+            }
+          </div>
         </div>
 
-        @if (nominaSummary().incidencias > 0) {
-          <div class="mt-2 flex flex-wrap items-center gap-2">
-            <p class="mr-1 text-xs font-medium text-ink-soft">Tipo de incidencia:</p>
-            @if (nominaSummary().byIncidencia.descanso) {
-              <button
-                type="button"
-                class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
-                [class]="
-                  nominaFilter() === 'descanso'
-                    ? 'bg-ink text-white'
-                    : 'bg-surface text-ink-soft ring-1 ring-line hover:text-ink'
-                "
-                (click)="setNominaFilter('descanso')"
-              >
-                Descanso ({{ nominaSummary().byIncidencia.descanso }})
-              </button>
-            }
-            @if (nominaSummary().byIncidencia.permiso) {
-              <button
-                type="button"
-                class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
-                [class]="
-                  nominaFilter() === 'permiso'
-                    ? 'bg-ink text-white'
-                    : 'bg-surface text-ink-soft ring-1 ring-line hover:text-ink'
-                "
-                (click)="setNominaFilter('permiso')"
-              >
-                Permiso ({{ nominaSummary().byIncidencia.permiso }})
-              </button>
-            }
-            @if (nominaSummary().byIncidencia.vacaciones) {
-              <button
-                type="button"
-                class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
-                [class]="
-                  nominaFilter() === 'vacaciones'
-                    ? 'bg-ink text-white'
-                    : 'bg-surface text-ink-soft ring-1 ring-line hover:text-ink'
-                "
-                (click)="setNominaFilter('vacaciones')"
-              >
-                Vacaciones ({{ nominaSummary().byIncidencia.vacaciones }})
-              </button>
-            }
-            @if (nominaSummary().byIncidencia.incapacidad) {
-              <button
-                type="button"
-                class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
-                [class]="
-                  nominaFilter() === 'incapacidad'
-                    ? 'bg-ink text-white'
-                    : 'bg-surface text-ink-soft ring-1 ring-line hover:text-ink'
-                "
-                (click)="setNominaFilter('incapacidad')"
-              >
-                Incapacidad ({{ nominaSummary().byIncidencia.incapacidad }})
-              </button>
-            }
-            @if (nominaSummary().byIncidencia.falta) {
-              <button
-                type="button"
-                class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
-                [class]="
-                  nominaFilter() === 'falta'
-                    ? 'bg-ink text-white'
-                    : 'bg-surface text-ink-soft ring-1 ring-line hover:text-ink'
-                "
-                (click)="setNominaFilter('falta')"
-              >
-                Falta ({{ nominaSummary().byIncidencia.falta }})
-              </button>
-            }
+        @if (nominaSummary().incidencias > 0 && nominaIncidenciaBreakdownOpen()) {
+          <div class="mt-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+            <p class="text-xs font-medium text-ink">Desglose de incidencias</p>
+            <p class="mt-0.5 text-xs text-ink-soft">
+              Elige un motivo para ver solo ese tipo.
+            </p>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              @if (nominaSummary().byIncidencia.descanso) {
+                <button
+                  type="button"
+                  class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+                  [class]="
+                    nominaFilter() === 'descanso'
+                      ? 'bg-ink text-white'
+                      : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+                  "
+                  (click)="setNominaFilter('descanso')"
+                >
+                  Descanso ({{ nominaSummary().byIncidencia.descanso }})
+                </button>
+              }
+              @if (nominaSummary().byIncidencia.permiso) {
+                <button
+                  type="button"
+                  class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+                  [class]="
+                    nominaFilter() === 'permiso'
+                      ? 'bg-ink text-white'
+                      : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+                  "
+                  (click)="setNominaFilter('permiso')"
+                >
+                  Permiso ({{ nominaSummary().byIncidencia.permiso }})
+                </button>
+              }
+              @if (nominaSummary().byIncidencia.vacaciones) {
+                <button
+                  type="button"
+                  class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+                  [class]="
+                    nominaFilter() === 'vacaciones'
+                      ? 'bg-ink text-white'
+                      : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+                  "
+                  (click)="setNominaFilter('vacaciones')"
+                >
+                  Vacaciones ({{ nominaSummary().byIncidencia.vacaciones }})
+                </button>
+              }
+              @if (nominaSummary().byIncidencia.incapacidad) {
+                <button
+                  type="button"
+                  class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+                  [class]="
+                    nominaFilter() === 'incapacidad'
+                      ? 'bg-ink text-white'
+                      : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+                  "
+                  (click)="setNominaFilter('incapacidad')"
+                >
+                  Incapacidad ({{ nominaSummary().byIncidencia.incapacidad }})
+                </button>
+              }
+              @if (nominaSummary().byIncidencia.falta) {
+                <button
+                  type="button"
+                  class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+                  [class]="
+                    nominaFilter() === 'falta'
+                      ? 'bg-ink text-white'
+                      : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+                  "
+                  (click)="setNominaFilter('falta')"
+                >
+                  Falta ({{ nominaSummary().byIncidencia.falta }})
+                </button>
+              }
+            </div>
           </div>
         }
 
@@ -494,7 +811,13 @@
       </section>
     }
 
-    @if (hasChecadorPreview()) {
+    @if (activeImport() === 'checador' && !hasChecadorPreview()) {
+      <p class="mt-8 text-sm text-ink-soft">
+        Usa <span class="font-medium text-ink">Importar Excel</span> para cargar el Checador High Link.
+      </p>
+    }
+
+    @if (activeImport() === 'checador' && hasChecadorPreview()) {
       <section class="mt-8">
         <div class="mb-4">
           <h2 class="text-lg font-semibold text-ink">Revisión · Checador High Link</h2>
@@ -791,7 +1114,7 @@
       </section>
     }
 
-    @if (hasData()) {
+    @if (activeImport() !== 'claves' && activeImport() !== 'tarjeta' && hasData()) {
       <section class="mt-10">
         <h2 class="text-lg font-semibold text-ink">Excel ERP</h2>
         <p class="mt-1 text-sm text-ink-soft">

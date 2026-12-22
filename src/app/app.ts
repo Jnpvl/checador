@@ -5,9 +5,16 @@ import {
   ErpRow,
   ExcelConverterService,
   NominaPreviewRow,
+  TARJETA_INCIDENCIA_CATALOG,
+  TarjetaFormatError,
+  TarjetaIncidenciaCatalogEntry,
+  TarjetaIncidenciaRow,
+  TarjetaOrigenDisplayRow,
+  TarjetaSheetView,
 } from './excel-converter.service';
 
-type ImportKind = 'checador' | 'nomina';
+type ImportKind = 'checador' | 'nomina' | 'tarjeta';
+type AppTab = ImportKind | 'claves';
 type ChecadorFilter =
   | 'all'
   | 'ok'
@@ -44,9 +51,28 @@ export class App {
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly result = signal<ConversionResult | null>(null);
-  protected readonly activeImport = signal<ImportKind>('checador');
+  protected readonly tarjetaView = signal<TarjetaSheetView | null>(null);
+  /** Asistencia + Incidencias juntos; origen aparte. Abiertos por defecto. */
+  protected readonly tarjetaExportBlocksOpen = signal(true);
+  protected readonly tarjetaOrigenOpen = signal(true);
+  protected readonly activeImport = signal<AppTab>('checador');
   protected readonly nominaFilter = signal<NominaFilter>('all');
   protected readonly checadorFilter = signal<ChecadorFilter>('all');
+  /** Misma fuente que el export de incidencias. */
+  protected readonly incidenciaClaves: ReadonlyArray<TarjetaIncidenciaCatalogEntry> =
+    TARJETA_INCIDENCIA_CATALOG;
+  /** True when the active filter is Incidencias or one of its subtypes. */
+  protected readonly nominaIncidenciaBreakdownOpen = computed(() => {
+    const filter = this.nominaFilter();
+    return (
+      filter === 'incidencia' ||
+      filter === 'descanso' ||
+      filter === 'permiso' ||
+      filter === 'vacaciones' ||
+      filter === 'incapacidad' ||
+      filter === 'falta'
+    );
+  });
 
   protected readonly rows = computed<ErpRow[]>(() => this.result()?.rows ?? []);
   /** Vista previa simple del Excel ERP (primeras filas). */
@@ -184,6 +210,24 @@ export class App {
     () => this.result()?.nominaPreview ?? [],
   );
   protected readonly hasNominaPreview = computed(() => this.nominaPreview().length > 0);
+  protected readonly hasTarjetaView = computed(() => {
+    const view = this.tarjetaView();
+    return !!view && (view.headers.length > 0 || view.preamble.length > 0 || view.rows.length > 0);
+  });
+  protected readonly tarjetaIncidencias = computed<TarjetaIncidenciaRow[]>(() => {
+    const view = this.tarjetaView();
+    return view ? this.converter.convertTarjetaIncidencias(view) : [];
+  });
+  protected readonly hasTarjetaIncidencias = computed(() => this.tarjetaIncidencias().length > 0);
+  /** Origen con fichajes rellenados visibles (amarillo). */
+  protected readonly tarjetaOrigenRows = computed<TarjetaOrigenDisplayRow[]>(() => {
+    const view = this.tarjetaView();
+    return view ? this.converter.buildTarjetaOrigenDisplay(view) : [];
+  });
+  protected tarjetaNota(row: { TIPO: string; rellenado?: boolean }): string {
+    if (!row.rellenado) return '—';
+    return row.TIPO === 'ENTRADA' ? 'entrada rellenada' : 'salida rellenada';
+  }
   protected readonly nominaSummary = computed(() => {
     const rows = this.nominaPreview();
     // Checada = par ENTRADA+SALIDA. Mismo ID otro día = otra checada.
@@ -380,12 +424,15 @@ export class App {
   protected readonly issues = computed(() => this.result()?.issues ?? []);
   protected readonly hasIssues = computed(() => this.issues().length > 0);
 
-  protected onChecadorInput(event: Event): void {
-    this.onFileInput(event, 'checador');
+  protected selectTab(tab: AppTab): void {
+    this.activeImport.set(tab);
+    this.error.set(null);
   }
 
-  protected onNominaInput(event: Event): void {
-    this.onFileInput(event, 'nomina');
+  protected onActiveImportInput(event: Event): void {
+    const tab = this.activeImport();
+    if (tab === 'claves') return;
+    this.onFileInput(event, tab);
   }
 
   protected download(): void {
@@ -393,6 +440,12 @@ export class App {
     if (!data.length) return;
     // .xls Excel 5.0/95 (BIFF5) — nombre: fechaMenor-fechaMayor-ASISTENCIA-PARA-ALPHAERP.xls
     this.converter.downloadErpExcel(data, this.converter.buildErpExportFilename(data));
+  }
+
+  protected downloadTarjetaIncidencias(): void {
+    const data = this.tarjetaIncidencias();
+    if (!data.length) return;
+    this.converter.downloadTarjetaIncidencias(data);
   }
 
   private onFileInput(event: Event, kind: ImportKind): void {
@@ -413,12 +466,39 @@ export class App {
 
     this.loading.set(true);
     this.error.set(null);
-    this.fileName.set(file.name);
     this.activeImport.set(kind);
     this.nominaFilter.set('all');
     this.checadorFilter.set('all');
 
     try {
+      if (kind === 'tarjeta') {
+        try {
+          const view = await this.converter.parseTarjetaFile(file);
+          this.fileName.set(file.name);
+          this.tarjetaView.set(view);
+          this.result.set(this.converter.convertTarjetaAttendance(view));
+          if (!view.headers.length && !view.rows.length && !view.preamble.length) {
+            this.error.set('El archivo no tiene filas para mostrar.');
+          }
+        } catch (err) {
+          const formatError =
+            err instanceof TarjetaFormatError ||
+            (err instanceof Error && err.name === 'TarjetaFormatError');
+          if (formatError) {
+            // Conserva la vista válida anterior; no construye asistencia/incidencias.
+            this.error.set(err instanceof Error ? err.message : String(err));
+            return;
+          }
+          this.fileName.set(file.name);
+          this.result.set(null);
+          this.tarjetaView.set(null);
+          this.error.set('No se pudo leer el archivo.');
+        }
+        return;
+      }
+
+      this.fileName.set(file.name);
+      this.tarjetaView.set(null);
       const converted =
         kind === 'nomina'
           ? await this.converter.parseNominaFile(file)
@@ -435,6 +515,7 @@ export class App {
       }
     } catch {
       this.result.set(null);
+      this.tarjetaView.set(null);
       this.error.set('No se pudo leer el archivo.');
     } finally {
       this.loading.set(false);
