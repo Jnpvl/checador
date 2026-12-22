@@ -662,7 +662,7 @@ export class ExcelConverterService {
       // CVE_INC — numérico (vacío si no hay clave)
       const claveNum = Number(String(row.clave).trim());
       if (Number.isFinite(claveNum) && String(row.clave).trim() !== '') {
-        worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = { t: 'n', v: claveNum };
+        worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = { t: 'n', v: claveNum, z: '0' };
       } else {
         worksheet[XLSX.utils.encode_cell({ r, c: 1 })] = { t: 's', v: '', z: '@' };
       }
@@ -674,6 +674,7 @@ export class ExcelConverterService {
       worksheet[XLSX.utils.encode_cell({ r, c: 3 })] = {
         t: 'n',
         v: Number.isFinite(cant) ? cant : 1,
+        z: '0',
       };
       // OBSINC — carácter
       worksheet[XLSX.utils.encode_cell({ r, c: 4 })] = {
@@ -697,7 +698,7 @@ export class ExcelConverterService {
     const parsed = this.parseFlexibleDate(fecha);
     if (parsed && !Number.isNaN(parsed.getTime())) {
       const serial = this.dateToExcelSerial(parsed);
-      return { t: 'n', v: serial, z: 'dd/mm/yyyy' };
+      return { t: 'n', v: serial, z: 'm/d/yy' };
     }
     return { t: 's', v: this.cleanText(fecha), z: '@' };
   }
