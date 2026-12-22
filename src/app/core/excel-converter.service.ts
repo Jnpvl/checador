@@ -478,7 +478,7 @@ export class ExcelConverterService {
   /**
    * Incidencias: Tipo de permiso → catálogo, más Retardos (clave 7) si entrada >15 min tarde.
    * Horario = DESCANSO → CVE_INC 18 (séptimo día). Sin regla 14.
-   * Sin fichaje entrada ni salida → CVE_INC 1 (falta), salvo si hay Tipo de permiso.
+   * Sin fichaje entrada ni salida → CVE_INC 1 (falta), salvo Tipo de permiso o Horario DESCANSO.
    * Una fila por día/permiso de origen. CANTINC = 1. Sin agrupar.
    */
   convertTarjetaIncidencias(view: TarjetaSheetView): TarjetaIncidenciaRow[] {
@@ -531,7 +531,8 @@ export class ExcelConverterService {
       }
 
       const horario = horarioIdx >= 0 ? this.asText(row[horarioIdx]) : '';
-      if (this.isTarjetaHorarioDescanso(horario)) {
+      const isDescanso = this.isTarjetaHorarioDescanso(horario);
+      if (isDescanso) {
         rows.push({
           id,
           clave: '18',
@@ -544,8 +545,8 @@ export class ExcelConverterService {
 
       const entradaPunch = this.normalizeToErpFecha(entradaRaw, fechaRaw);
       const salidaPunch = this.normalizeToErpFecha(salidaRaw, fechaRaw);
-      // Falta no justificada: sin checadas y sin Tipo de permiso.
-      if (!entradaPunch && !salidaPunch && !hasPermiso) {
+      // Falta no justificada: sin checadas, sin Tipo de permiso y sin Horario DESCANSO.
+      if (!entradaPunch && !salidaPunch && !hasPermiso && !isDescanso) {
         rows.push({
           id,
           clave: '1',
@@ -1775,26 +1776,12 @@ export class ExcelConverterService {
   /**
    * Nombre: {fechaMenor}-{fechaMayor}-ASISTENCIA-PARA-ALPHAERP.xls
    * Fechas en DD-MM-YYYY (sin `/`, inválido en nombres de archivo).
+   * Tarjeta: si se pasa la vista origen, min/max salen de la columna Fecha
+   * (incluye filas sin horario / sin asistencia exportada).
    */
-  buildErpExportFilename(rows: ErpRow[]): string {
-    const stamps: number[] = [];
-    for (const row of rows) {
-      const match = this.cleanText(row.FECHA).match(
-        /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)$/i,
-      );
-      if (!match) continue;
-      const day = Number(match[1]);
-      const month = Number(match[2]);
-      const year = Number(match[3]);
-      let hour = Number(match[4]);
-      const minute = Number(match[5]);
-      const second = Number(match[6]);
-      const ampm = match[7].toUpperCase();
-      if (ampm === 'PM' && hour < 12) hour += 12;
-      if (ampm === 'AM' && hour === 12) hour = 0;
-      const ms = new Date(year, month - 1, day, hour, minute, second).getTime();
-      if (!Number.isNaN(ms)) stamps.push(ms);
-    }
+  buildErpExportFilename(rows: ErpRow[], originView?: TarjetaSheetView | null): string {
+    const originStamps = originView ? this.tarjetaOrigenFechaStamps(originView) : [];
+    const stamps = originStamps.length ? originStamps : this.erpFechaStamps(rows);
 
     const fmt = (ms: number) => {
       const d = new Date(ms);
@@ -1814,6 +1801,43 @@ export class ExcelConverterService {
       return `${fmt(min)}-ASISTENCIA-PARA-ALPHAERP.xls`;
     }
     return `${fmt(min)}-${fmt(max)}-ASISTENCIA-PARA-ALPHAERP.xls`;
+  }
+
+  /** Timestamps de la columna Fecha del Excel origen (día local). */
+  private tarjetaOrigenFechaStamps(view: TarjetaSheetView): number[] {
+    const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
+    if (fechaIdx < 0) return [];
+    const stamps: number[] = [];
+    for (const row of view.rows) {
+      const parsed = this.parseFlexibleDate(row[fechaIdx]);
+      if (!parsed || Number.isNaN(parsed.getTime())) continue;
+      stamps.push(
+        new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime(),
+      );
+    }
+    return stamps;
+  }
+
+  private erpFechaStamps(rows: ErpRow[]): number[] {
+    const stamps: number[] = [];
+    for (const row of rows) {
+      const match = this.cleanText(row.FECHA).match(
+        /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)$/i,
+      );
+      if (!match) continue;
+      const day = Number(match[1]);
+      const month = Number(match[2]);
+      const year = Number(match[3]);
+      let hour = Number(match[4]);
+      const minute = Number(match[5]);
+      const second = Number(match[6]);
+      const ampm = match[7].toUpperCase();
+      if (ampm === 'PM' && hour < 12) hour += 12;
+      if (ampm === 'AM' && hour === 12) hour = 0;
+      const ms = new Date(year, month - 1, day, hour, minute, second).getTime();
+      if (!Number.isNaN(ms)) stamps.push(ms);
+    }
+    return stamps;
   }
 
   downloadErpExcel(rows: ErpRow[], filename = 'erp-asistencia.xls'): void {

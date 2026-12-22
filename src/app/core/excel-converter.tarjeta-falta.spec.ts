@@ -52,6 +52,15 @@ describe('ExcelConverterService · Tarjeta falta CVE_INC 1', () => {
     expect(result.find((r) => r.clave === '3')).toBeTruthy();
   });
 
+  it('Horario DESCANSO sin fichajes → solo clave 18, no falta 1', () => {
+    const result = svc.convertTarjetaIncidencias(
+      view([['605', '14/11/2026', 'DESCANSO', '', '', '--', '--', '']]),
+    );
+    expect(result.some((r) => r.clave === '1')).toBe(false);
+    expect(result.filter((r) => r.clave === '18').length).toBe(1);
+    expect(result.length).toBe(1);
+  });
+
   it('con entrada o salida → no crea falta 1', () => {
     const soloEntrada = svc.convertTarjetaIncidencias(
       view([['603', '12/11/2026', 'T1', '08:00', '16:00', '08:00', '--', '']]),

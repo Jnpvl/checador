@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import fs from 'fs';
-import { ExcelConverterService } from '../src/app/excel-converter.service.ts';
+import { ExcelConverterService } from '../src/app/core/excel-converter.service.ts';
 
 async function main() {
   const path =

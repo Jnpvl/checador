@@ -36,6 +36,14 @@ describe('ExcelConverterService · Tarjeta Horario DESCANSO → clave 18', () =>
     expect(clave18[0].cantinc).toBe('1');
     expect(clave18[1].id).toBe('502');
     expect(result.some((r) => r.clave === '14')).toBe(false);
+    expect(result.some((r) => r.clave === '1')).toBe(false);
+  });
+
+  it('DESCANSO sin fichajes → solo 18, no falta 1', () => {
+    const result = svc.convertTarjetaIncidencias(
+      view([['501', '03/11/2026', 'DESCANSO', '', '', '--', '--', '']]),
+    );
+    expect(result.map((r) => r.clave)).toEqual(['18']);
   });
 
   it('Horario descanso (minúsculas) → 18', () => {
@@ -43,6 +51,7 @@ describe('ExcelConverterService · Tarjeta Horario DESCANSO → clave 18', () =>
       view([['503', '05/11/2026', 'descanso', '', '', '--', '--', '']]),
     );
     expect(result.find((r) => r.clave === '18')?.fecha).toBe('05/11/2026');
+    expect(result.some((r) => r.clave === '1')).toBe(false);
   });
 
   it('Horario T1 → no crea 18', () => {

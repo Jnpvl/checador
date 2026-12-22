@@ -1,0 +1,37 @@
+  <section class="mt-8">
+    <div class="mb-4">
+      <h2 class="text-lg font-semibold text-ink">Claves de incidencias</h2>
+      <p class="mt-1 max-w-3xl text-sm text-ink-soft">
+        Consulta permanente del catálogo. No requiere importar un Excel.
+        Nombre = etiqueta canónica; Alias = textos del Excel que también mapean a esa clave.
+      </p>
+    </div>
+    <div class="overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+          <thead class="border-b border-line bg-brand-blue text-white">
+            <tr>
+              <th class="px-3 py-3 font-semibold">Clave</th>
+              <th class="px-3 py-3 font-semibold">Nombre</th>
+              <th class="px-3 py-3 font-semibold">Alias</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of incidenciaClaves; track item.clave) {
+              <tr class="border-b border-line/70 last:border-0">
+                <td class="px-3 py-2 font-semibold text-ink">{{ item.clave }}</td>
+                <td class="px-3 py-2 text-ink">{{ item.nombre }}</td>
+                <td class="px-3 py-2 text-ink-soft">
+                  {{
+                    item.aliases && item.aliases.length
+                      ? item.aliases.join(', ')
+                      : '—'
+                  }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>

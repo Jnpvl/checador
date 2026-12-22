@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import fs from 'fs';
 import path from 'path';
 import { execSync } from 'child_process';
-import { ExcelConverterService } from '../src/app/excel-converter.service.ts';
+import { ExcelConverterService } from '../src/app/core/excel-converter.service.ts';
 
 const SAMPLE =
   '/Users/juanpivl/Library/Application Support/Cursor/AgentStores/cursor_agent_stores/bc-eb618c52-16e7-4fd6-b8a2-dce41ef07b93/files/uploads/Primero en entrar, último en salir (2).xlsx';

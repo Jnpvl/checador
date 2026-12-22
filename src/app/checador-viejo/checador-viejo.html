@@ -1,0 +1,470 @@
+@if (!hasNominaPreview()) {
+  <p class="mt-8 text-sm text-ink-soft">
+    Usa <span class="font-medium text-ink">Importar Excel</span> para cargar el Checador viejo.
+  </p>
+}
+
+@if (hasNominaPreview()) {
+  <section class="mt-8">
+    <div class="mb-4">
+      <h2 class="text-lg font-semibold text-ink">Revisión · Checador viejo</h2>
+      <p class="mt-1 max-w-3xl text-sm text-ink-soft">
+        Resumen del archivo. Una <span class="font-medium text-ink">checada</span> es
+        entrada + salida del mismo día. Si falta una y el día debería tener punch, se
+        rellena por proximidad de turno (cerca de 9:00 / 16:00 / 20:00) y se marca
+        <span class="font-medium text-ink">usuario rellenado</span>.
+        Descanso / Permiso / Vacaciones sin punch no se inventan.
+      </p>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div class="rounded-xl border border-line bg-panel p-4 shadow-sm">
+        <p class="text-sm text-ink-soft">Empleados</p>
+        <p class="mt-1 text-3xl font-semibold tracking-tight text-ink">
+          {{ nominaSummary().employees }}
+        </p>
+        <p class="mt-1 text-xs text-ink-soft">personas distintas</p>
+      </div>
+      <button
+        type="button"
+        class="rounded-xl border border-ok/40 bg-ok-bg p-4 text-left shadow-sm transition hover:border-ok"
+        (click)="setNominaFilter('ok')"
+      >
+        <p class="text-sm text-ok">Checadas</p>
+        <p class="mt-1 text-3xl font-semibold tracking-tight text-ok">
+          {{ nominaSummary().checadas }}
+        </p>
+        <p class="mt-1 text-xs text-ok/80">
+          {{ nominaSummary().ok }} completas + {{ nominaSummary().filled }} rellenadas
+        </p>
+      </button>
+      <button
+        type="button"
+        class="rounded-xl border border-warn/40 bg-warn-bg p-4 text-left shadow-sm transition hover:border-warn"
+        (click)="setNominaFilter('filled')"
+      >
+        <p class="text-sm text-warn">Rellenadas</p>
+        <p class="mt-1 text-3xl font-semibold tracking-tight text-warn">
+          {{ nominaSummary().filled }}
+        </p>
+        <p class="mt-1 text-xs text-warn/80">usuario rellenado</p>
+      </button>
+      <button
+        type="button"
+        class="rounded-xl border border-ink-soft/30 bg-panel p-4 text-left shadow-sm transition hover:border-ink-soft"
+        (click)="setNominaFilter('incidencia')"
+      >
+        <p class="text-sm text-ink-soft">Incidencias</p>
+        <p class="mt-1 text-3xl font-semibold tracking-tight text-ink">
+          {{ nominaSummary().incidencias }}
+        </p>
+        <p class="mt-1 text-xs text-ink-soft">
+          Descanso / Permiso / Vacaciones / etc.
+        </p>
+      </button>
+      <button
+        type="button"
+        class="rounded-xl border border-danger/40 bg-danger-bg p-4 text-left shadow-sm transition hover:border-danger"
+        (click)="setNominaFilter('missing')"
+        [attr.title]="nominaSummary().missingTooltip"
+      >
+        <p class="text-sm text-danger">Sin horario</p>
+        <p class="mt-1 text-3xl font-semibold tracking-tight text-danger">
+          {{ nominaSummary().missing }}
+        </p>
+        <p class="mt-1 text-xs text-danger/80">
+          sin motivo en col. A · {{ nominaSummary().missingEmployees }} emp.
+        </p>
+      </button>
+    </div>
+
+    <div class="mt-5">
+      <p class="text-sm font-medium text-ink">Tipo de registro</p>
+      <p class="mt-0.5 text-xs text-ink-soft">
+        Filtra la lista por el resultado de cada día.
+      </p>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+          [class]="
+            nominaFilter() === 'all'
+              ? 'bg-brand-blue text-white'
+              : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+          "
+          (click)="setNominaFilter('all')"
+        >
+          Todos
+        </button>
+        <button
+          type="button"
+          class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+          [class]="
+            nominaFilter() === 'ok'
+              ? 'bg-ok text-white'
+              : 'bg-ok-bg text-ok ring-1 ring-ok/20 hover:ring-ok/40'
+          "
+          (click)="setNominaFilter('ok')"
+        >
+          Completas ({{ nominaSummary().ok }})
+        </button>
+        <button
+          type="button"
+          class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+          [class]="
+            nominaFilter() === 'filled'
+              ? 'bg-warn text-white'
+              : 'bg-warn-bg text-warn ring-1 ring-warn/20 hover:ring-warn/40'
+          "
+          (click)="setNominaFilter('filled')"
+        >
+          Rellenadas ({{ nominaSummary().filled }})
+        </button>
+        @if (nominaSummary().partial > 0) {
+          <button
+            type="button"
+            class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+            [class]="
+              nominaFilter() === 'partial'
+                ? 'bg-warn text-white'
+                : 'bg-warn-bg text-warn ring-1 ring-warn/20 hover:ring-warn/40'
+            "
+            (click)="setNominaFilter('partial')"
+          >
+            Solo 1 ({{ nominaSummary().partial }})
+          </button>
+        }
+        <button
+          type="button"
+          class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+          [class]="
+            nominaIncidenciaBreakdownOpen()
+              ? 'bg-ink-soft text-white'
+              : 'bg-surface text-ink-soft ring-1 ring-line hover:text-ink'
+          "
+          (click)="setNominaFilter('incidencia')"
+        >
+          Incidencias ({{ nominaSummary().incidencias }})
+        </button>
+        <button
+          type="button"
+          class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+          [class]="
+            nominaFilter() === 'missing'
+              ? 'bg-danger text-white'
+              : 'bg-danger-bg text-danger ring-1 ring-danger/20 hover:ring-danger/40'
+          "
+          (click)="setNominaFilter('missing')"
+        >
+          Sin horario ({{ nominaSummary().missing }})
+        </button>
+        @if (nominaSummary().madrugada > 0) {
+          <button
+            type="button"
+            class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+            [class]="
+              nominaFilter() === 'madrugada'
+                ? 'bg-brand-blue text-white'
+                : 'bg-[#fff3e0] text-brand-blue ring-1 ring-brand-blue/20'
+            "
+            (click)="setNominaFilter('madrugada')"
+          >
+            Madrugada ({{ nominaSummary().madrugada }})
+          </button>
+        }
+        @if (nominaSummary().horasExtras > 0) {
+          <button
+            type="button"
+            class="rounded-full px-3 py-1.5 text-sm font-semibold transition"
+            [class]="
+              nominaFilter() === 'horasExtras'
+                ? 'bg-brand-blue text-white'
+                : 'bg-[#fff3e0] text-brand-blue ring-1 ring-brand-blue/30'
+            "
+            (click)="setNominaFilter('horasExtras')"
+          >
+            Horas extras ({{ nominaSummary().horasExtras }})
+          </button>
+        }
+      </div>
+    </div>
+
+    @if (nominaSummary().incidencias > 0 && nominaIncidenciaBreakdownOpen()) {
+      <div class="mt-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+        <p class="text-xs font-medium text-ink">Desglose de incidencias</p>
+        <p class="mt-0.5 text-xs text-ink-soft">
+          Elige un motivo para ver solo ese tipo.
+        </p>
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          @if (nominaSummary().byIncidencia.descanso) {
+            <button
+              type="button"
+              class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+              [class]="
+                nominaFilter() === 'descanso'
+                  ? 'bg-ink text-white'
+                  : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+              "
+              (click)="setNominaFilter('descanso')"
+            >
+              Descanso ({{ nominaSummary().byIncidencia.descanso }})
+            </button>
+          }
+          @if (nominaSummary().byIncidencia.permiso) {
+            <button
+              type="button"
+              class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+              [class]="
+                nominaFilter() === 'permiso'
+                  ? 'bg-ink text-white'
+                  : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+              "
+              (click)="setNominaFilter('permiso')"
+            >
+              Permiso ({{ nominaSummary().byIncidencia.permiso }})
+            </button>
+          }
+          @if (nominaSummary().byIncidencia.vacaciones) {
+            <button
+              type="button"
+              class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+              [class]="
+                nominaFilter() === 'vacaciones'
+                  ? 'bg-ink text-white'
+                  : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+              "
+              (click)="setNominaFilter('vacaciones')"
+            >
+              Vacaciones ({{ nominaSummary().byIncidencia.vacaciones }})
+            </button>
+          }
+          @if (nominaSummary().byIncidencia.incapacidad) {
+            <button
+              type="button"
+              class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+              [class]="
+                nominaFilter() === 'incapacidad'
+                  ? 'bg-ink text-white'
+                  : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+              "
+              (click)="setNominaFilter('incapacidad')"
+            >
+              Incapacidad ({{ nominaSummary().byIncidencia.incapacidad }})
+            </button>
+          }
+          @if (nominaSummary().byIncidencia.falta) {
+            <button
+              type="button"
+              class="rounded-full px-2.5 py-1 text-xs font-semibold transition"
+              [class]="
+                nominaFilter() === 'falta'
+                  ? 'bg-ink text-white'
+                  : 'bg-panel text-ink-soft ring-1 ring-line hover:text-ink'
+              "
+              (click)="setNominaFilter('falta')"
+            >
+              Falta ({{ nominaSummary().byIncidencia.falta }})
+            </button>
+          }
+        </div>
+      </div>
+    }
+
+    <div class="mt-4 space-y-3">
+      @for (group of nominaPreviewGroups(); track group.id) {
+        <article class="overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
+          <header
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-3"
+          >
+            <div class="min-w-0">
+              <p class="text-base font-semibold text-ink">
+                <span class="text-brand-blue">{{ group.id }}</span>
+                · {{ group.nombre }}
+              </p>
+              <p class="mt-0.5 text-xs text-ink-soft">
+                {{ group.days.length }} día(s) en este filtro
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-1.5 text-xs font-semibold">
+              @if (group.ok > 0) {
+                <span class="rounded-md bg-ok-bg px-2 py-0.5 text-ok">{{ group.ok }} OK</span>
+              }
+              @if (group.filled > 0) {
+                <span class="rounded-md bg-warn-bg px-2 py-0.5 text-warn">
+                  {{ group.filled }} rellenada(s)
+                </span>
+              }
+              @if (group.partial > 0) {
+                <span class="rounded-md bg-warn-bg px-2 py-0.5 text-warn">{{ group.partial }} solo 1</span>
+              }
+              @if (group.incidencias > 0) {
+                <span class="rounded-md bg-surface px-2 py-0.5 text-ink-soft ring-1 ring-line">
+                  {{ group.incidencias }} incidencia(s)
+                </span>
+              }
+              @if (group.missing > 0) {
+                <span class="rounded-md bg-danger-bg px-2 py-0.5 text-danger">{{ group.missing }} sin horario</span>
+              }
+              @if (group.madrugada > 0) {
+                <span class="rounded-md bg-[#fff3e0] px-2 py-0.5 text-brand-blue">
+                  {{ group.madrugada }} madrugada
+                </span>
+              }
+            </div>
+          </header>
+
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+              <thead class="border-b border-line bg-brand-blue/5 text-ink-soft">
+                <tr>
+                  <th class="px-4 py-2 font-semibold">Día</th>
+                  <th class="px-3 py-2 font-semibold">Estado</th>
+                  <th class="px-3 py-2 font-semibold">Entrada</th>
+                  <th class="px-3 py-2 font-semibold">Salida</th>
+                  <th
+                    class="px-3 py-2 font-semibold"
+                    title="Solo si la salida es después de las 3:00 AM"
+                  >
+                    Tiempo extra
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of group.days; track $index) {
+                  <tr
+                    class="border-b border-line/60 last:border-0"
+                    [class.bg-ok-bg/50]="row.status === 'complete' && !row.midnightAdjusted"
+                    [class.bg-warn-bg/60]="
+                      (row.status === 'incomplete' ||
+                        row.status === 'filled_salida' ||
+                        row.status === 'filled_entrada') &&
+                      !row.midnightAdjusted
+                    "
+                    [class.bg-danger-bg/60]="row.status === 'omitted' && !row.incidencia"
+                    [class.bg-surface]="row.status === 'omitted' && !!row.incidencia"
+                    [style.background-color]="row.midnightAdjusted ? '#fff3e0' : null"
+                    [attr.title]="nominaTooltip(row)"
+                  >
+                    <td class="px-4 py-2.5 text-ink">{{ row.dia }}</td>
+                    <td class="px-3 py-2.5">
+                      <span
+                        class="inline-block rounded-md px-2 py-0.5 text-xs font-semibold"
+                        [class]="nominaStatusClass(row)"
+                      >
+                        {{ nominaStatusLabel(row) }}
+                      </span>
+                    </td>
+                    <td class="px-3 py-2.5 text-ink">
+                      @if (row.entradaMissing && !row.entradaFilled) {
+                        <span class="font-semibold text-danger">Falta</span>
+                      } @else {
+                        <span class="font-medium">{{ shortTime(row.entrada) }}</span>
+                        @if (row.entradaFilled) {
+                          <span class="mt-0.5 block text-xs font-semibold text-warn">
+                            usuario rellenado
+                          </span>
+                        }
+                      }
+                    </td>
+                    <td class="px-3 py-2.5 text-ink">
+                      @if (row.salidaMissing && !row.salidaFilled) {
+                        <span class="font-semibold text-danger">Falta</span>
+                      } @else {
+                        <span class="font-medium">{{ shortTime(row.salida) }}</span>
+                        @if (row.salidaFilled) {
+                          <span class="mt-0.5 block text-xs font-semibold text-warn">
+                            usuario rellenado
+                          </span>
+                        }
+                        @if (row.midnightAdjusted && row.salidaErp) {
+                          <span class="mt-0.5 block text-xs font-semibold text-brand-blue">
+                            ERP {{ shortTime(row.salidaErp) }}
+                          </span>
+                        }
+                      }
+                    </td>
+                    <td class="px-3 py-2.5">
+                      @if (row.tiempoExtra) {
+                        <span class="font-semibold text-brand-blue">{{ row.tiempoExtra }}</span>
+                      } @else {
+                        <span class="text-ink-soft">—</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </article>
+      } @empty {
+        <div class="rounded-xl border border-line bg-panel px-4 py-10 text-center text-ink-soft">
+          No hay empleados en este filtro.
+        </div>
+      }
+    </div>
+
+    <p class="mt-3 text-xs text-ink-soft">
+      Mostrando {{ nominaPreviewGroups().length }} empleado(s) agrupados
+      (como en el Excel de origen).
+      @if (nominaFilter() === 'all' && nominaSummary().employees > nominaPreviewGroups().length) {
+        Primero salen quienes tienen algo a revisar.
+      }
+    </p>
+  </section>
+}
+
+@if (hasData()) {
+  <section class="mt-10">
+    <h2 class="text-lg font-semibold text-ink">Excel ERP</h2>
+    <p class="mt-1 text-sm text-ink-soft">
+      Vista previa de lo que se descarga ·
+      <span class="font-semibold text-ink">{{ erpEmployeeCount() }} empleados</span>
+      · {{ rows().length }} filas
+      (CVE_EMPL, FECHA, LUGAR, CVE_SUC, TIPO).
+      La nota “usuario rellenado” es solo de revisión; el .xls BIFF5 no agrega columnas.
+    </p>
+
+    <div class="mt-3 overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+          <thead class="border-b border-line bg-brand-blue text-white">
+            <tr>
+              <th class="px-3 py-3 font-semibold">CVE_EMPL</th>
+              <th class="px-3 py-3 font-semibold">FECHA</th>
+              <th class="px-3 py-3 font-semibold">LUGAR</th>
+              <th class="px-3 py-3 font-semibold">CVE_SUC</th>
+              <th class="px-3 py-3 font-semibold">TIPO</th>
+              <th class="px-3 py-3 font-semibold">Nota</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of previewRows(); track $index) {
+              <tr
+                class="border-b border-line/70 last:border-0"
+                [class.bg-warn-bg/50]="!!row.rellenado"
+              >
+                <td class="px-3 py-2 text-ink">{{ row.CVE_EMPL }}</td>
+                <td class="px-3 py-2 text-ink">{{ row.FECHA }}</td>
+                <td class="px-3 py-2 text-ink-soft">{{ row.LUGAR }}</td>
+                <td class="px-3 py-2 text-ink-soft">{{ row.CVE_SUC }}</td>
+                <td class="px-3 py-2 text-ink">{{ row.TIPO }}</td>
+                <td class="px-3 py-2">
+                  @if (row.rellenado) {
+                    <span class="text-xs font-semibold text-warn">usuario rellenado</span>
+                  } @else {
+                    <span class="text-ink-soft">—</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (rows().length > previewRows().length) {
+        <p class="border-t border-line px-3 py-2 text-xs text-ink-soft">
+          Mostrando {{ previewRows().length }} de {{ rows().length }} filas
+        </p>
+      }
+    </div>
+  </section>
+}
