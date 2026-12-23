@@ -250,6 +250,63 @@
             </p>
           }
         </div>
+        @for (apartado of tarjetaApartados(); track apartado.archivo) {
+          <div class="flex min-w-0 flex-col rounded-xl border border-line bg-panel p-4 shadow-sm">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 class="text-base font-semibold text-ink">{{ apartado.titulo }}</h3>
+                <p class="mt-1 text-xs text-ink-soft">Export: cve_empl, fech_hexd, hrs_ext.</p>
+                <p class="mt-2 text-sm text-ink">{{ apartado.visibles.length }} fila(s)</p>
+              </div>
+              <button
+                type="button"
+                class="rounded-md border border-brand-blue bg-brand-blue px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:border-line disabled:bg-panel disabled:text-ink-soft"
+                [disabled]="!apartado.rows.length || loading()"
+                (click)="descargarResumen(apartado.rows, apartado.archivo)"
+              >
+                Descargar
+              </button>
+            </div>
+            @if (apartado.rows.length) {
+              <label class="mt-4 flex flex-col gap-1 text-xs font-medium text-ink-soft">
+                CVE_EMPL
+                <input
+                  type="search"
+                  class="rounded-md border border-line bg-panel px-3 py-2 text-sm text-ink"
+                  placeholder="ID exacto"
+                  [value]="resumenFiltros()[apartado.archivo] || ''"
+                  (input)="filtrarResumen(apartado.archivo, $any($event.target).value)"
+                />
+              </label>
+              <div class="mt-3 max-h-[28rem] overflow-auto rounded-lg border border-line">
+                <table class="w-full border-collapse text-left text-sm">
+                  <thead class="bg-brand-blue text-white">
+                    <tr>
+                      <th class="px-3 py-2">cve_empl</th>
+                      <th class="px-3 py-2">fech_hexd</th>
+                      <th class="px-3 py-2">hrs_ext</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of apartado.visibles; track $index) {
+                      <tr class="border-b border-line/70 text-ink">
+                        <td class="px-3 py-2">{{ row.id }}</td>
+                        <td class="px-3 py-2">{{ row.fecha }}</td>
+                        <td class="px-3 py-2">{{ row.cantidad }}</td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="3" class="px-3 py-4 text-ink-soft">Sin coincidencias.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <p class="mt-4 rounded-lg border border-dashed border-line bg-surface px-3 py-6 text-sm text-ink-soft">
+                No hay tiempo extra indicado en la tarjeta.
+              </p>
+            }
+          </div>
+        }
       </div>
     }
 

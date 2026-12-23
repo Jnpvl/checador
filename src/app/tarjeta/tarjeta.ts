@@ -8,6 +8,7 @@ import {
   TarjetaIncidenciaCatalogEntry,
   TarjetaIncidenciaRow,
   TarjetaOrigenDisplayRow,
+  TarjetaResumenRow,
   TarjetaSheetView,
 } from '../core/excel-converter.service';
 
@@ -119,6 +120,25 @@ export class TarjetaComponent {
     return view ? this.converter.convertTarjetaIncidencias(view) : [];
   });
   protected readonly hasTarjetaIncidencias = computed(() => this.tarjetaIncidencias().length > 0);
+
+  protected readonly resumenFiltros = signal<Record<string, string>>({});
+  protected readonly tarjetaApartados = computed(() => {
+    const view = this.tarjetaView();
+    return [
+      { titulo: 'Tiempo extra', archivo: 'tarjeta-tiempo-extra.xls', rows: view ? this.converter.convertTarjetaTiempoExtra(view) : [] },
+    ].map((apartado) => {
+      const filtro = (this.resumenFiltros()[apartado.archivo] ?? '').trim().toLowerCase();
+      return { ...apartado, visibles: filtro ? apartado.rows.filter((row) => row.id.toLowerCase() === filtro) : apartado.rows };
+    });
+  });
+
+  protected filtrarResumen(archivo: string, value: string): void {
+    this.resumenFiltros.update((filtros) => ({ ...filtros, [archivo]: value }));
+  }
+
+  protected descargarResumen(rows: TarjetaResumenRow[], archivo: string): void {
+    if (rows.length) this.converter.downloadTarjetaResumen(rows, archivo);
+  }
 
   protected readonly tarjetaIncidenciaHasFilters = computed(() => {
     return (
@@ -526,6 +546,7 @@ export class TarjetaComponent {
         const view = await this.converter.parseTarjetaFile(file);
         this.fileName.set(file.name);
         this.resetTarjetaOrigenFilters();
+        this.resumenFiltros.set({});
         this.tarjetaView.set(view);
         this.result.set(this.converter.convertTarjetaAttendance(view));
         if (!view.headers.length && !view.rows.length && !view.preamble.length) {
@@ -536,6 +557,9 @@ export class TarjetaComponent {
           err instanceof TarjetaFormatError ||
           (err instanceof Error && err.name === 'TarjetaFormatError');
         if (formatError) {
+          this.result.set(null);
+          this.tarjetaView.set(null);
+          this.fileName.set(null);
           this.error.set(err instanceof Error ? err.message : String(err));
           return;
         }

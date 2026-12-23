@@ -151,6 +151,20 @@ export class TarjetaFormatError extends Error {
   }
 }
 
+/** Encabezados de la tarjeta de registro de tiempo total. */
+const TARJETA_HEADERS = [
+  'ID', 'Apellido', 'Nombre', 'Nombre completo', 'Departamento', 'Fecha', 'Día laborable',
+  'Horario', 'Fecha de inicio del trabajo', 'Hora de inicio del trabajo',
+  'Fecha final del trabajo', 'Hora final del trabajo', 'Estado de asistencia',
+  'Fecha de fichaje a la entrada', 'Hora de fichaje a la entrada', 'Fuente de fichaje de entrada',
+  'Dispositivo de fichaje de entrada', 'Área de fichaje de entrada', 'Fecha de fichaje a la salida',
+  'Hora de fichaje a la salida', 'Fuente de fichaje de salida', 'Horas trabajadas',
+  'Duración de las horas extras', 'Tipo de permiso', 'Dispositivo de fichaje de salida',
+  'Área de fichaje de salida', 'Duración de ausencia', 'Duración del retraso',
+  'Duración de salida anticipada', 'Duración de la pausa', 'Duración de permiso laboral',
+  'Duración de las horas extra del día laboral', 'Duración de las horas extra del fin de semana',
+] as const;
+
 /**
  * Fila de incidencias (export/preview ERP):
  * CVE_EMPL, CVE_INC, FECHINC, CANTINC, OBSINC.
@@ -169,6 +183,13 @@ export interface TarjetaIncidenciaRow {
   obsinc: string;
   /** Texto de permiso (UI). */
   tipoPermiso: string;
+}
+
+export interface TarjetaResumenRow {
+  id: string;
+  fecha: string;
+  concepto: string;
+  cantidad: string;
 }
 
 export type TarjetaIncidenciaCatalogEntry = {
@@ -326,6 +347,34 @@ export class ExcelConverterService {
       lastHeader -= 1;
     }
     const headers = rawHeaders.slice(0, lastHeader + 1);
+    const allowedHeaders = new Set(TARJETA_HEADERS.map((header) => this.normalizeHeader(header)));
+    const seenHeaders = new Set<string>();
+    const unexpected: string[] = [];
+    const duplicates: string[] = [];
+    headers.forEach((header, index) => {
+      const normalized = this.normalizeHeader(header);
+      if (!normalized) {
+        if (textRows.slice(headerIndex + 1).some((row) => !!row[index])) {
+          unexpected.push(`columna ${index + 1} sin encabezado`);
+        }
+      } else {
+        if (!allowedHeaders.has(normalized)) unexpected.push(header);
+        if (seenHeaders.has(normalized)) duplicates.push(header);
+        seenHeaders.add(normalized);
+      }
+    });
+    for (let index = lastHeader + 1; index < rawHeaders.length; index++) {
+      if (textRows.slice(headerIndex + 1).some((row) => !!row[index])) {
+        unexpected.push(`columna ${index + 1} sin encabezado`);
+      }
+    }
+    if (unexpected.length || duplicates.length) {
+      const details = [
+        unexpected.length ? `Columnas adicionales no reconocidas: ${unexpected.join(', ')}` : '',
+        duplicates.length ? `Columnas duplicadas: ${duplicates.join(', ')}` : '',
+      ].filter(Boolean);
+      throw new TarjetaFormatError(`Archivo incorrecto. ${details.join('. ')}.`);
+    }
     const preamble = textRows
       .slice(0, headerIndex)
       .map((row) => row.filter(Boolean).join(' · '))
@@ -337,7 +386,9 @@ export class ExcelConverterService {
 
     const view: TarjetaSheetView = { sheetName, preamble, headers, rows };
     if (!this.isTarjetaFormat(view)) {
-      throw new TarjetaFormatError();
+      const required = ['ID', 'Fecha', 'Hora de fichaje a la entrada', 'Hora de fichaje a la salida', 'Tipo de permiso'];
+      const missing = required.filter((name) => this.findTarjetaColumn(headers, name) < 0);
+      throw new TarjetaFormatError(`Archivo incorrecto. Faltan columnas: ${missing.join(', ')}.`);
     }
     return view;
   }
@@ -686,6 +737,63 @@ export class ExcelConverterService {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
     return workbook;
+  }
+
+  /** Lee tiempo extra únicamente cuando la tarjeta incluye una columna explícita. */
+  convertTarjetaTiempoExtra(view: TarjetaSheetView): TarjetaResumenRow[] {
+    const idIdx = this.findTarjetaColumn(view.headers, 'id');
+    const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
+    const extraIdx = ['Duración de las horas extras', 'tiempo extra', 'horas extra', 'horas extras'].map((name) =>
+      this.findTarjetaColumn(view.headers, name),
+    ).find((index) => index >= 0) ?? -1;
+    if (idIdx < 0 || fechaIdx < 0 || extraIdx < 0) return [];
+    return view.rows.flatMap((row) => {
+      const id = this.asText(row[idIdx]);
+      const fecha = this.asText(row[fechaIdx]);
+      const cantidad = this.asText(row[extraIdx]);
+      const horas = this.duracionExtraEnHoras(cantidad);
+      if (!id || !fecha || horas === null || horas <= 0) return [];
+      const horasRedondeadas = Math.round(horas * 100) / 100;
+      if (horasRedondeadas <= 0) return [];
+      return [{ id, fecha, concepto: 'Tiempo extra', cantidad: horasRedondeadas.toFixed(2) }];
+    });
+  }
+
+  /** Convierte horas:minutos[:segundos] a horas decimales. */
+  private duracionExtraEnHoras(value: string): number | null {
+    const text = value.trim();
+    const duration = /^(\d+):(\d{2})(?::(\d{2}))?$/.exec(text);
+    if (duration) {
+      const minutes = Number(duration[2]);
+      const seconds = Number(duration[3] ?? 0);
+      if (minutes >= 60 || seconds >= 60) return null;
+      return Math.round((Number(duration[1]) + minutes / 60 + seconds / 3600) * 1e6) / 1e6;
+    }
+    if (!/^\d+(?:[.,]\d+)?$/.test(text)) return null;
+    const hours = Number(text.replace(',', '.'));
+    return Number.isFinite(hours) ? hours : null;
+  }
+
+  /** Exporta la plantilla Horasextra.xls. */
+  downloadTarjetaResumen(rows: TarjetaResumenRow[], filename: string): void {
+    const sheet: XLSX.WorkSheet = {};
+    ['cve_empl', 'fech_hexd', 'hrs_ext'].forEach((header, c) => {
+      sheet[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: header };
+    });
+    rows.forEach((row, index) => {
+      const r = index + 1;
+      sheet[XLSX.utils.encode_cell({ r, c: 0 })] = { t: 's', v: this.clip(row.id, 10), z: '@' };
+      sheet[XLSX.utils.encode_cell({ r, c: 1 })] = this.tarjetaFechincCell(row.fecha);
+      sheet[XLSX.utils.encode_cell({ r, c: 2 })] = {
+        t: 'n',
+        v: Math.round(Number(row.cantidad) * 100) / 100,
+        z: '0.00',
+      };
+    });
+    sheet['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: 2 } });
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Hoja1');
+    XLSX.writeFile(workbook, filename, { bookType: 'biff5', bookSST: false });
   }
 
   /** FECHINC como fecha Excel (número serial + z fecha). Fallback texto si no parsea. */
