@@ -255,7 +255,7 @@
             <div>
               <h3 class="text-base font-semibold text-ink">Vacaciones</h3>
               <p class="mt-1 text-xs text-ink-soft">Export: EMP_VACAC, FEDE_VACAC, DD_VACAC, PM_VACAC, OBS_VACAC.</p>
-              <p class="mt-2 text-sm text-ink">{{ vacacionesFiltradas().length }} periodo(s)</p>
+              <p class="mt-2 text-sm text-ink">{{ vacacionesFiltradas().length }} día(s)</p>
             </div>
             <button type="button" class="rounded-md border border-brand-blue bg-brand-blue px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
               [disabled]="!tarjetaVacaciones().length || loading()" (click)="descargarVacaciones()">Descargar vacaciones</button>

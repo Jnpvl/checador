@@ -747,7 +747,7 @@ export class ExcelConverterService {
     return workbook;
   }
 
-  /** Agrupa días consecutivos de vacaciones disfrutadas por empleado. */
+  /** Genera una fila por empleado y día de vacaciones disfrutadas. */
   convertTarjetaVacaciones(incidencias: TarjetaIncidenciaRow[]): TarjetaVacacionesRow[] {
     const dias = new Map<string, Map<number, string>>();
     for (const row of incidencias) {
@@ -761,17 +761,8 @@ export class ExcelConverterService {
     }
     const result: TarjetaVacacionesRow[] = [];
     for (const [empleado, employeeDays] of dias) {
-      let previous: number | null = null;
-      let group: TarjetaVacacionesRow | null = null;
-      for (const [day, fecha] of [...employeeDays].sort(([a], [b]) => a - b)) {
-        if (group && previous !== null && day - previous === 86400000) {
-          group.dias++;
-          group.prima = group.dias * 0.25;
-        } else {
-          group = { empleado, fecha, dias: 1, prima: 0.25, observaciones: '' };
-          result.push(group);
-        }
-        previous = day;
+      for (const [, fecha] of [...employeeDays].sort(([a], [b]) => a - b)) {
+        result.push({ empleado, fecha, dias: 1, prima: 1, observaciones: '' });
       }
     }
     return result;
