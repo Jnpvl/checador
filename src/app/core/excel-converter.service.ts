@@ -192,6 +192,14 @@ export interface TarjetaResumenRow {
   cantidad: string;
 }
 
+export interface TarjetaVacacionesRow {
+  empleado: string;
+  fecha: string;
+  dias: number;
+  prima: number;
+  observaciones: string;
+}
+
 export type TarjetaIncidenciaCatalogEntry = {
   clave: string;
   /** Nombre canónico del catálogo amarillo (no se reescribe). */
@@ -737,6 +745,55 @@ export class ExcelConverterService {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Hoja1');
     return workbook;
+  }
+
+  /** Agrupa días consecutivos de vacaciones disfrutadas por empleado. */
+  convertTarjetaVacaciones(incidencias: TarjetaIncidenciaRow[]): TarjetaVacacionesRow[] {
+    const dias = new Map<string, Map<number, string>>();
+    for (const row of incidencias) {
+      if (row.clave !== '17' || !row.id) continue;
+      const date = this.parseFlexibleDate(row.fecha);
+      if (!date || Number.isNaN(date.getTime())) continue;
+      const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+      const employeeDays = dias.get(row.id) ?? new Map<number, string>();
+      employeeDays.set(day, row.fecha);
+      dias.set(row.id, employeeDays);
+    }
+    const result: TarjetaVacacionesRow[] = [];
+    for (const [empleado, employeeDays] of dias) {
+      let previous: number | null = null;
+      let group: TarjetaVacacionesRow | null = null;
+      for (const [day, fecha] of [...employeeDays].sort(([a], [b]) => a - b)) {
+        if (group && previous !== null && day - previous === 86400000) {
+          group.dias++;
+          group.prima = group.dias * 0.25;
+        } else {
+          group = { empleado, fecha, dias: 1, prima: 0.25, observaciones: '' };
+          result.push(group);
+        }
+        previous = day;
+      }
+    }
+    return result;
+  }
+
+  downloadTarjetaVacaciones(rows: TarjetaVacacionesRow[], filename: string): void {
+    const sheet: XLSX.WorkSheet = {};
+    ['EMP_VACAC', 'FEDE_VACAC', 'DD_VACAC', 'PM_VACAC', 'OBS_VACAC'].forEach((header, c) => {
+      sheet[XLSX.utils.encode_cell({ r: 0, c })] = { t: 's', v: header };
+    });
+    rows.forEach((row, index) => {
+      const r = index + 1;
+      sheet[XLSX.utils.encode_cell({ r, c: 0 })] = { t: 's', v: this.clip(row.empleado, 10), z: '@' };
+      sheet[XLSX.utils.encode_cell({ r, c: 1 })] = this.tarjetaFechincCell(row.fecha);
+      sheet[XLSX.utils.encode_cell({ r, c: 2 })] = { t: 'n', v: row.dias, z: '0' };
+      sheet[XLSX.utils.encode_cell({ r, c: 3 })] = { t: 'n', v: row.prima, z: '0.00' };
+      sheet[XLSX.utils.encode_cell({ r, c: 4 })] = { t: 's', v: row.observaciones, z: '@' };
+    });
+    sheet['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: rows.length, c: 4 } });
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Hoja1');
+    XLSX.writeFile(workbook, filename, { bookType: 'biff5', bookSST: false });
   }
 
   /** Lee tiempo extra únicamente cuando la tarjeta incluye una columna explícita. */
@@ -1867,7 +1924,11 @@ export class ExcelConverterService {
    * Tarjeta: si se pasa la vista origen, min/max salen de la columna Fecha
    * (incluye filas sin horario / sin asistencia exportada).
    */
-  buildErpExportFilename(rows: ErpRow[], originView?: TarjetaSheetView | null): string {
+  buildErpExportFilename(
+    rows: ErpRow[],
+    originView?: TarjetaSheetView | null,
+    tipo: 'ASISTENCIA' | 'INCIDENCIAS' | 'TIEMPO-EXTRA' | 'VACACIONES' = 'ASISTENCIA',
+  ): string {
     const originStamps = originView ? this.tarjetaOrigenFechaStamps(originView) : [];
     const stamps = originStamps.length ? originStamps : this.erpFechaStamps(rows);
 
@@ -1880,15 +1941,15 @@ export class ExcelConverterService {
     };
 
     if (!stamps.length) {
-      return `${fmt(Date.now())}-ASISTENCIA-PARA-ALPHAERP.xls`;
+      return `${fmt(Date.now())}-${tipo}-PARA-ALPHAERP.xls`;
     }
 
     const min = Math.min(...stamps);
     const max = Math.max(...stamps);
     if (fmt(min) === fmt(max)) {
-      return `${fmt(min)}-ASISTENCIA-PARA-ALPHAERP.xls`;
+      return `${fmt(min)}-${tipo}-PARA-ALPHAERP.xls`;
     }
-    return `${fmt(min)}-${fmt(max)}-ASISTENCIA-PARA-ALPHAERP.xls`;
+    return `${fmt(min)}-${fmt(max)}-${tipo}-PARA-ALPHAERP.xls`;
   }
 
   /** Timestamps de la columna Fecha del Excel origen (día local). */

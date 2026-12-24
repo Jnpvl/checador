@@ -9,6 +9,7 @@ import {
   TarjetaIncidenciaRow,
   TarjetaOrigenDisplayRow,
   TarjetaResumenRow,
+  TarjetaVacacionesRow,
   TarjetaSheetView,
 } from '../core/excel-converter.service';
 
@@ -120,6 +121,20 @@ export class TarjetaComponent {
     return view ? this.converter.convertTarjetaIncidencias(view) : [];
   });
   protected readonly hasTarjetaIncidencias = computed(() => this.tarjetaIncidencias().length > 0);
+  protected readonly tarjetaVacaciones = computed(() =>
+    this.converter.convertTarjetaVacaciones(this.tarjetaIncidencias()),
+  );
+  protected readonly vacacionesEmpleadoFiltro = signal('');
+  protected readonly vacacionesFiltradas = computed(() => {
+    const filtro = this.vacacionesEmpleadoFiltro().trim().toLowerCase();
+    return filtro ? this.tarjetaVacaciones().filter((row) => row.empleado.toLowerCase() === filtro) : this.tarjetaVacaciones();
+  });
+  protected descargarVacaciones(): void {
+    const rows: TarjetaVacacionesRow[] = this.tarjetaVacaciones();
+    if (!rows.length) return;
+    const nombre = this.converter.buildErpExportFilename(this.rows(), this.tarjetaView(), 'VACACIONES');
+    this.converter.downloadTarjetaVacaciones(rows, nombre);
+  }
 
   protected readonly resumenFiltros = signal<Record<string, string>>({});
   protected readonly tarjetaApartados = computed(() => {
@@ -136,8 +151,10 @@ export class TarjetaComponent {
     this.resumenFiltros.update((filtros) => ({ ...filtros, [archivo]: value }));
   }
 
-  protected descargarResumen(rows: TarjetaResumenRow[], archivo: string): void {
-    if (rows.length) this.converter.downloadTarjetaResumen(rows, archivo);
+  protected descargarResumen(rows: TarjetaResumenRow[]): void {
+    if (!rows.length) return;
+    const nombre = this.converter.buildErpExportFilename(this.rows(), this.tarjetaView(), 'TIEMPO-EXTRA');
+    this.converter.downloadTarjetaResumen(rows, nombre);
   }
 
   protected readonly tarjetaIncidenciaHasFilters = computed(() => {
@@ -246,6 +263,17 @@ export class TarjetaComponent {
       horaInicio: this.findTarjetaHeaderIndex(headers, 'hora de inicio del trabajo'),
       horaFinal: this.findTarjetaHeaderIndex(headers, 'hora final del trabajo'),
     };
+  });
+
+  protected readonly tarjetaOrigenColumnOrder = computed(() => {
+    const headers = this.tarjetaView()?.headers ?? [];
+    const order = headers.map((_, index) => index);
+    const entrada = this.findTarjetaHeaderIndex(headers, 'hora de fichaje a la entrada');
+    const salida = this.findTarjetaHeaderIndex(headers, 'hora de fichaje a la salida');
+    if (entrada < 0 || salida < 0) return order;
+    const withoutSalida = order.filter((index) => index !== salida);
+    withoutSalida.splice(withoutSalida.indexOf(entrada) + 1, 0, salida);
+    return withoutSalida;
   });
 
   /** Desde esta columna (inclusive) el origen se centra; -1 si no existe. */
@@ -528,7 +556,8 @@ export class TarjetaComponent {
   protected downloadTarjetaIncidencias(): void {
     const data = this.tarjetaIncidencias();
     if (!data.length) return;
-    this.converter.downloadTarjetaIncidencias(data);
+    const nombre = this.converter.buildErpExportFilename(this.rows(), this.tarjetaView(), 'INCIDENCIAS');
+    this.converter.downloadTarjetaIncidencias(data, nombre);
   }
 
   async importFile(file: File): Promise<void> {
@@ -547,6 +576,7 @@ export class TarjetaComponent {
         this.fileName.set(file.name);
         this.resetTarjetaOrigenFilters();
         this.resumenFiltros.set({});
+        this.vacacionesEmpleadoFiltro.set('');
         this.tarjetaView.set(view);
         this.result.set(this.converter.convertTarjetaAttendance(view));
         if (!view.headers.length && !view.rows.length && !view.preamble.length) {
