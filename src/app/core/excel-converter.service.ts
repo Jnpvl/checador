@@ -603,6 +603,18 @@ export class ExcelConverterService {
         });
       }
 
+      const fechaDia = this.parseFlexibleDate(fecha);
+      if (descansoLaborado && fechaDia?.getDay() === 0 && permisoClave !== '13') {
+        rows.push({
+          id,
+          clave: '13',
+          fecha,
+          cantinc: '1',
+          obsinc: '',
+          tipoPermiso: '13 PRIMA DOMINICAL',
+        });
+      }
+
       // Falta no justificada: sin checadas, sin Tipo de permiso y sin Horario DESCANSO.
       if (!entradaPunch && !salidaPunch && !hasPermiso && !isDescanso) {
         rows.push({
