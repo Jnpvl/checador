@@ -533,7 +533,7 @@ export class ExcelConverterService {
 
   /**
    * Incidencias: Tipo de permiso → catálogo, más Retardos (clave 7) si entrada >15 min tarde.
-   * Horario = DESCANSO → CVE_INC 18 (séptimo día). Sin regla 14.
+   * Horario DESCANSO con fichaje → CVE_INC 14; sin fichaje → CVE_INC 18.
    * Sin fichaje entrada ni salida → CVE_INC 1 (falta), salvo Tipo de permiso o Horario DESCANSO.
    * Una fila por día/permiso de origen. CANTINC = 1. Sin agrupar.
    */
@@ -557,16 +557,22 @@ export class ExcelConverterService {
       const salidaRaw = salidaIdx >= 0 ? row[salidaIdx] : '';
       const horaInicioRaw = horaInicioIdx >= 0 ? row[horaInicioIdx] : '';
       const late = this.isTarjetaLateEntrada(entradaRaw, horaInicioRaw, fechaRaw);
+      const entradaPunch = this.normalizeToErpFecha(entradaRaw, fechaRaw);
+      const salidaPunch = this.normalizeToErpFecha(salidaRaw, fechaRaw);
+      const horario = horarioIdx >= 0 ? this.asText(row[horarioIdx]) : '';
+      const isDescanso = this.isTarjetaHorarioDescanso(horario);
+      const descansoLaborado = isDescanso && (!!entradaPunch || !!salidaPunch);
 
       const tipoPermiso = permisoIdx >= 0 ? this.asText(row[permisoIdx]) : '';
       const hasPermiso = !!tipoPermiso && !this.isMissingToken(tipoPermiso);
+      const permisoClave = hasPermiso ? this.resolveTarjetaIncidenciaClave(tipoPermiso, catalog) : '';
       if (hasPermiso) {
         const isRetardosPermiso = this.normalizeIncidenciaName(tipoPermiso) === 'retardos';
         // Evita duplicar Retardos si ya sale por la regla de >15 min.
-        if (!(late && isRetardosPermiso)) {
+        if (!(late && isRetardosPermiso) && !(descansoLaborado && ['14', '18'].includes(permisoClave))) {
           rows.push({
             id,
-            clave: this.resolveTarjetaIncidenciaClave(tipoPermiso, catalog),
+            clave: permisoClave,
             fecha,
             cantinc: '1',
             obsinc: '',
@@ -586,21 +592,17 @@ export class ExcelConverterService {
         });
       }
 
-      const horario = horarioIdx >= 0 ? this.asText(row[horarioIdx]) : '';
-      const isDescanso = this.isTarjetaHorarioDescanso(horario);
-      if (isDescanso) {
+      if (descansoLaborado || (isDescanso && permisoClave !== '18')) {
         rows.push({
           id,
-          clave: '18',
+          clave: descansoLaborado ? '14' : '18',
           fecha,
           cantinc: '1',
           obsinc: '',
-          tipoPermiso: '18 SEPTIMO DÍA',
+          tipoPermiso: descansoLaborado ? '14 DIA DE DESCANSO LABORADO' : '18 SEPTIMO DÍA',
         });
       }
 
-      const entradaPunch = this.normalizeToErpFecha(entradaRaw, fechaRaw);
-      const salidaPunch = this.normalizeToErpFecha(salidaRaw, fechaRaw);
       // Falta no justificada: sin checadas, sin Tipo de permiso y sin Horario DESCANSO.
       if (!entradaPunch && !salidaPunch && !hasPermiso && !isDescanso) {
         rows.push({
