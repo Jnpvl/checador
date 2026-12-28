@@ -532,7 +532,7 @@ export class ExcelConverterService {
 
   /**
    * Incidencias: Tipo de permiso → catálogo, más Retardos (clave 7) si entrada >15 min tarde.
-   * Horario DESCANSO con fichaje → CVE_INC 14; sin fichaje → CVE_INC 18.
+   * DESCANSO laborado incluye 14 y 18. Si es domingo o viene como permiso 14, incluye 13.
    * Sin fichaje entrada ni salida → CVE_INC 1 (falta), salvo Tipo de permiso o Horario DESCANSO.
    * Una fila por día/permiso de origen. CANTINC = 1. Sin agrupar.
    */
@@ -595,14 +595,25 @@ export class ExcelConverterService {
         });
       }
 
-      if (descansoLaborado || (isDescanso && !['14', '18'].includes(permisoClave))) {
+      if (descansoLaborado) {
         rows.push({
           id,
-          clave: descansoLaborado ? '14' : '18',
+          clave: '14',
           fecha,
           cantinc: '1',
           obsinc: '',
-          tipoPermiso: descansoLaborado ? '14 DIA DE DESCANSO LABORADO' : '18 SEPTIMO DÍA',
+          tipoPermiso: '14 DIA DE DESCANSO LABORADO',
+        });
+      }
+
+      if ((isDescanso || permisoClave === '14') && (permisoClave !== '18' || descansoLaborado)) {
+        rows.push({
+          id,
+          clave: '18',
+          fecha,
+          cantinc: '1',
+          obsinc: '',
+          tipoPermiso: '18 SEPTIMO DÍA',
         });
       }
 
