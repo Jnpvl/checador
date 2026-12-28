@@ -116,14 +116,16 @@ export class TarjetaComponent {
     const view = this.tarjetaView();
     return !!view && (view.headers.length > 0 || view.preamble.length > 0 || view.rows.length > 0);
   });
-  protected readonly tarjetaIncidencias = computed<TarjetaIncidenciaRow[]>(() => {
+  private readonly tarjetaIncidenciasOrigen = computed<TarjetaIncidenciaRow[]>(() => {
     const view = this.tarjetaView();
     return view ? this.converter.convertTarjetaIncidencias(view) : [];
   });
+  protected readonly tarjetaIncidencias = computed(() => this.tarjetaIncidenciasOrigen());
   protected readonly hasTarjetaIncidencias = computed(() => this.tarjetaIncidencias().length > 0);
-  protected readonly tarjetaVacaciones = computed(() =>
-    this.converter.convertTarjetaVacaciones(this.tarjetaIncidencias()),
-  );
+  protected readonly tarjetaVacaciones = computed(() => {
+    const view = this.tarjetaView();
+    return view ? this.converter.convertTarjetaVacaciones(this.tarjetaIncidenciasOrigen(), view) : [];
+  });
   protected readonly vacacionesEmpleadoFiltro = signal('');
   protected readonly vacacionesFiltradas = computed(() => {
     const filtro = this.vacacionesEmpleadoFiltro().trim().toLowerCase();

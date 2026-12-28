@@ -209,7 +209,7 @@ export type TarjetaIncidenciaCatalogEntry = {
 };
 
 /** Catálogo amarillo de incidencias. Nombres exactos + aliases opcionales. */
-export const TARJETA_INCIDENCIA_CATALOG: ReadonlyArray<TarjetaIncidenciaCatalogEntry> = [
+const TARJETA_INCIDENCIA_BASE: ReadonlyArray<TarjetaIncidenciaCatalogEntry> = [
   { clave: '1', nombre: 'Falta no justificada' },
   { clave: '2', nombre: 'Permiso sin goce de sueldo' },
   { clave: '3', nombre: 'Permiso con goce de sueldo' },
@@ -235,6 +235,15 @@ export const TARJETA_INCIDENCIA_CATALOG: ReadonlyArray<TarjetaIncidenciaCatalogE
   { clave: '19', nombre: 'Falta por sancion' },
   { clave: '20', nombre: 'Vacaciones trabajadas' },
 ];
+
+export const TARJETA_INCIDENCIA_CATALOG: ReadonlyArray<TarjetaIncidenciaCatalogEntry> =
+  TARJETA_INCIDENCIA_BASE.map((item) => ({
+    ...item,
+    aliases: [...new Set([
+      `${item.clave} ${item.nombre.toUpperCase()}`,
+      ...(item.aliases ?? []),
+    ])],
+  }));
 
 const FIXED_LUGAR = 'GENERAL';
 const FIXED_SUC = 'MAT';
@@ -557,7 +566,7 @@ export class ExcelConverterService {
         if (!(late && isRetardosPermiso)) {
           rows.push({
             id,
-            clave: catalog.get(this.normalizeIncidenciaName(tipoPermiso)) ?? '',
+            clave: this.resolveTarjetaIncidenciaClave(tipoPermiso, catalog),
             fecha,
             cantinc: '1',
             obsinc: '',
@@ -748,10 +757,25 @@ export class ExcelConverterService {
   }
 
   /** Genera una fila por empleado y día de vacaciones disfrutadas. */
-  convertTarjetaVacaciones(incidencias: TarjetaIncidenciaRow[]): TarjetaVacacionesRow[] {
+  convertTarjetaVacaciones(
+    incidencias: TarjetaIncidenciaRow[],
+    view: TarjetaSheetView,
+  ): TarjetaVacacionesRow[] {
+    const idIdx = this.findTarjetaColumn(view.headers, 'id');
+    const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
+    const horarioIdx = this.findTarjetaColumn(view.headers, 'horario');
+    const descansos = new Set<string>();
+    if (idIdx >= 0 && fechaIdx >= 0 && horarioIdx >= 0) {
+      for (const row of view.rows) {
+        if (this.isTarjetaHorarioDescanso(row[horarioIdx] ?? '')) {
+          descansos.add(JSON.stringify([this.asText(row[idIdx]), this.asText(row[fechaIdx])]));
+        }
+      }
+    }
     const dias = new Map<string, Map<number, string>>();
     for (const row of incidencias) {
       if (row.clave !== '17' || !row.id) continue;
+      if (descansos.has(JSON.stringify([row.id, row.fecha]))) continue;
       const date = this.parseFlexibleDate(row.fecha);
       if (!date || Number.isNaN(date.getTime())) continue;
       const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
@@ -881,7 +905,17 @@ export class ExcelConverterService {
 
   /** Case-insensitive; ignora espacios extra. No reescribe el nombre original. */
   private normalizeIncidenciaName(value: string): string {
-    return value.replace(/\s+/g, ' ').trim().toLowerCase();
+    return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+  }
+
+  private resolveTarjetaIncidenciaClave(value: string, catalog: Map<string, string>): string {
+    const normalized = this.normalizeIncidenciaName(value);
+    const match = catalog.get(normalized);
+    if (match) return match;
+    const explicit = /^(\d+)(?:\s|$)/.exec(normalized)?.[1];
+    return explicit && TARJETA_INCIDENCIA_CATALOG.some((item) => item.clave === explicit)
+      ? explicit : '';
   }
 
   /** Nombre canónico + aliases → clave. */
@@ -889,6 +923,7 @@ export class ExcelConverterService {
     const catalog = new Map<string, string>();
     for (const item of TARJETA_INCIDENCIA_CATALOG) {
       catalog.set(this.normalizeIncidenciaName(item.nombre), item.clave);
+      catalog.set(this.normalizeIncidenciaName(`${item.clave} ${item.nombre}`), item.clave);
       for (const alias of item.aliases ?? []) {
         catalog.set(this.normalizeIncidenciaName(alias), item.clave);
       }
