@@ -488,11 +488,12 @@ export class ExcelConverterService {
           });
           return;
         }
+        rows.push(this.buildErpRow(employeeId, entradaPunch, 'ENTRADA'));
         issues.push({
           rowNumber,
           employeeId,
           employeeName: employeeId,
-          message: 'Tiene ENTRADA pero no SALIDA ni Hora final del trabajo; no se exporta.',
+          message: 'Se exportó ENTRADA. Falta SALIDA y Hora final del trabajo para rellenarla.',
         });
         return;
       }
@@ -513,11 +514,12 @@ export class ExcelConverterService {
         return;
       }
 
+      if (salidaPunch) rows.push(this.buildErpRow(employeeId, salidaPunch, 'SALIDA'));
       issues.push({
         rowNumber,
         employeeId,
         employeeName: employeeId,
-        message: 'Tiene SALIDA pero no ENTRADA ni Hora de inicio del trabajo; no se exporta.',
+        message: 'Se exportó SALIDA. Falta ENTRADA y Hora de inicio del trabajo para rellenarla.',
       });
     });
 
