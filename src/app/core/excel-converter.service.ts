@@ -224,8 +224,7 @@ const TARJETA_INCIDENCIA_BASE: ReadonlyArray<TarjetaIncidenciaCatalogEntry> = [
   {
     clave: '17',
     nombre: 'Vacaciones disfrutadas',
-    // No mapear “VACACIONES” solo (choca con clave 20). Solo textos con DISFRUTADAS / “17 …”.
-    aliases: ['17 VACACIONES DISFRUTADAS'],
+    aliases: ['17 VACACIONES DISFRUTADAS', 'VACACIONES'],
   },
   {
     clave: '18',
@@ -592,7 +591,7 @@ export class ExcelConverterService {
         });
       }
 
-      if (descansoLaborado || (isDescanso && permisoClave !== '18')) {
+      if (descansoLaborado || (isDescanso && !['14', '18'].includes(permisoClave))) {
         rows.push({
           id,
           clave: descansoLaborado ? '14' : '18',
@@ -604,7 +603,7 @@ export class ExcelConverterService {
       }
 
       const fechaDia = this.parseFlexibleDate(fecha);
-      if (descansoLaborado && fechaDia?.getDay() === 0 && permisoClave !== '13') {
+      if (permisoClave === '14' || (descansoLaborado && fechaDia?.getDay() === 0 && permisoClave !== '13')) {
         rows.push({
           id,
           clave: '13',
