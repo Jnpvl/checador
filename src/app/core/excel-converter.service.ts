@@ -536,7 +536,10 @@ export class ExcelConverterService {
    * Sin fichaje entrada ni salida → CVE_INC 1 (falta), salvo Tipo de permiso o Horario DESCANSO.
    * Una fila por día/permiso de origen. CANTINC = 1. Sin agrupar.
    */
-  convertTarjetaIncidencias(view: TarjetaSheetView): TarjetaIncidenciaRow[] {
+  convertTarjetaIncidencias(
+    view: TarjetaSheetView,
+    onRow?: (index: number, incidencias: TarjetaIncidenciaRow[]) => void,
+  ): TarjetaIncidenciaRow[] {
     const idIdx = this.findTarjetaColumn(view.headers, 'id');
     const fechaIdx = this.findTarjetaColumn(view.headers, 'fecha');
     const permisoIdx = this.findTarjetaColumn(view.headers, 'tipo de permiso');
@@ -548,7 +551,8 @@ export class ExcelConverterService {
 
     const rows: TarjetaIncidenciaRow[] = [];
 
-    for (const row of view.rows) {
+    for (const [index, row] of view.rows.entries()) {
+      const first = rows.length;
       const id = idIdx >= 0 ? this.asText(row[idIdx]) : '';
       const fecha = fechaIdx >= 0 ? this.asText(row[fechaIdx]) : '';
       const fechaRaw = fechaIdx >= 0 ? row[fechaIdx] : '';
@@ -625,6 +629,7 @@ export class ExcelConverterService {
           tipoPermiso: 'Falta no justificada',
         });
       }
+      onRow?.(index, rows.slice(first));
     }
 
     // UI + export: CVE_EMPL, luego FECHINC ascendente (emp1 19, emp1 20, emp2 19).
@@ -674,10 +679,35 @@ export class ExcelConverterService {
     const salidaIdx = this.findTarjetaColumn(view.headers, 'hora de fichaje a la salida');
     const horaInicioIdx = this.findTarjetaColumn(view.headers, 'hora de inicio del trabajo');
     const horaFinalIdx = this.findTarjetaColumn(view.headers, 'hora final del trabajo');
+    const permisoIdx = this.findTarjetaColumn(view.headers, 'tipo de permiso');
+    const permisosPorFila = new Map<number, TarjetaIncidenciaRow[]>();
+    if (permisoIdx >= 0) {
+      this.convertTarjetaIncidencias(view, (index, incidencias) => permisosPorFila.set(index, incidencias));
+    }
+    const catalog = this.buildTarjetaIncidenciaLookup();
 
-    return view.rows.map((row) => {
+    return view.rows.map((row, index) => {
       const cells = [...row];
       const filled = cells.map(() => false);
+      if (permisoIdx >= 0) {
+        const original = row[permisoIdx] ?? '';
+        const claveOriginal = this.resolveTarjetaIncidenciaClave(original, catalog);
+        const vistos = new Set(claveOriginal ? [claveOriginal] : []);
+        const adicionales: string[] = [];
+        for (const incidencia of permisosPorFila.get(index) ?? []) {
+          if (!incidencia.clave || vistos.has(incidencia.clave)) continue;
+          vistos.add(incidencia.clave);
+          const nombre = TARJETA_INCIDENCIA_CATALOG.find((item) => item.clave === incidencia.clave)?.nombre;
+          adicionales.push(`${incidencia.clave} ${(nombre ?? incidencia.tipoPermiso).toUpperCase()}`);
+        }
+        if (adicionales.length) {
+          cells[permisoIdx] = [
+            ...(!this.isMissingToken(original) ? [original] : []),
+            ...adicionales,
+          ].join(' | ');
+          filled[permisoIdx] = true;
+        }
+      }
       const fecha = fechaIdx >= 0 ? row[fechaIdx] : '';
       const entradaRaw = entradaIdx >= 0 ? row[entradaIdx] : '';
       const salidaRaw = salidaIdx >= 0 ? row[salidaIdx] : '';
