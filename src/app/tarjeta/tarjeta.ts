@@ -1,4 +1,5 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { TarjetaDashboardComponent } from './dashboard/dashboard';
 import {
   ConversionResult,
   ErpRow,
@@ -15,7 +16,7 @@ import {
 
 @Component({
   selector: 'app-tarjeta',
-  imports: [],
+  imports: [TarjetaDashboardComponent],
   templateUrl: './tarjeta.html',
 })
 export class TarjetaComponent {

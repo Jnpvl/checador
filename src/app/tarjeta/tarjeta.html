@@ -5,6 +5,12 @@
 }
 
 @if (hasTarjetaView()) {
+  <app-tarjeta-dashboard
+    [view]="tarjetaView()!"
+    [incidencias]="tarjetaIncidencias()"
+    [vacaciones]="tarjetaVacaciones()"
+    [extras]="tarjetaApartados()[0].rows"
+  />
   <section class="mt-8">
     <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
       <div>
