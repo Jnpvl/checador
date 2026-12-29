@@ -6,31 +6,46 @@ import {
   TarjetaVacacionesRow,
 } from '../../core/excel-converter.service';
 
-const TIPOS = [
-  { clave: '1', nombre: 'Falta no justificada', grupo: 'Faltas' },
-  { clave: '19', nombre: 'Falta por sanción', grupo: 'Faltas' },
-  { clave: '2', nombre: 'Permiso sin goce de sueldo', grupo: 'Permisos' },
-  { clave: '3', nombre: 'Permiso con goce de sueldo', grupo: 'Permisos' },
-  { clave: '4', nombre: 'Incapacidad por enfermedad general', grupo: 'Incapacidades' },
-  { clave: '5', nombre: 'Incapacidad por riesgo de trabajo', grupo: 'Incapacidades' },
-  { clave: '6', nombre: 'Incapacidad por maternidad', grupo: 'Incapacidades' },
-  { clave: '7', nombre: 'Retardos', grupo: 'Asistencia' },
-  { clave: '13', nombre: 'Prima dominical', grupo: 'Descansos y primas' },
-  { clave: '14', nombre: 'Día de descanso laborado', grupo: 'Descansos y primas' },
-  { clave: '15', nombre: 'Día de descanso obligatorio laborado', grupo: 'Descansos y primas' },
-  { clave: '16', nombre: 'Pensión alimenticia', grupo: 'Otros' },
-  { clave: '17', nombre: 'Vacaciones disfrutadas', grupo: 'Vacaciones' },
-  { clave: '18', nombre: 'Séptimo día', grupo: 'Descansos y primas' },
-  { clave: '20', nombre: 'Vacaciones trabajadas', grupo: 'Vacaciones' },
+const TARJETAS = [
+  { id: 'empleados', nombre: 'Empleados', unidad: 'empleados' },
+  { id: '1', nombre: 'Faltas no justificadas', unidad: 'días' },
+  { id: '19', nombre: 'Faltas por sanción', unidad: 'días' },
+  { id: '7', nombre: 'Retardos', unidad: 'días' },
+  { id: '2', nombre: 'Permisos sin goce', unidad: 'días' },
+  { id: '3', nombre: 'Permisos con goce', unidad: 'días' },
+  { id: '4', nombre: 'Incapacidad por enfermedad general', unidad: 'días' },
+  { id: '5', nombre: 'Incapacidad por riesgo de trabajo', unidad: 'días' },
+  { id: '6', nombre: 'Incapacidad por maternidad', unidad: 'días' },
+  { id: 'vacaciones', nombre: 'Días de vacaciones', unidad: 'días' },
+  { id: '20', nombre: 'Vacaciones trabajadas', unidad: 'días' },
+  { id: 'descanso', nombre: 'Días de descanso', unidad: 'días' },
+  { id: 'obligatorio', nombre: 'Descansos obligatorios', unidad: 'días' },
+  { id: '15', nombre: 'Descansos obligatorios laborados', unidad: 'días' },
+  { id: '14', nombre: 'Descansos laborados', unidad: 'días' },
+  { id: '18', nombre: 'Séptimo día', unidad: 'días' },
+  { id: '13', nombre: 'Prima dominical', unidad: 'días' },
+  { id: 'extra', nombre: 'Horas extra', unidad: 'horas' },
+  { id: 'dobles', nombre: 'Horas dobles', unidad: 'horas' },
+  { id: 'triples', nombre: 'Horas triples', unidad: 'horas' },
+  { id: 'incidencias', nombre: 'Incidencias', unidad: 'registros' },
+  { id: 'sinClave', nombre: 'Sin clave', unidad: 'registros' },
 ] as const;
-const GRUPOS = ['Faltas', 'Permisos', 'Incapacidades', 'Asistencia', 'Descansos y primas', 'Vacaciones', 'Otros'];
 
 function fechaIso(value: string): string {
   const text = value.trim();
   const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(text);
-  if (local) return `${local[3]}-${local[2].padStart(2, '0')}-${local[1].padStart(2, '0')}`;
+  if (local) return local[3] + '-' + local[2].padStart(2, '0') + '-' + local[1].padStart(2, '0');
   return /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0] ?? '';
 }
+
+function semanaDe(day: string): string {
+  const date = new Date(day + 'T00:00:00Z');
+  if (Number.isNaN(date.getTime())) return '';
+  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+  return date.toISOString().slice(0, 10);
+}
+
+type Detalle = { id: string; nombre: string; total: number; fechas: Set<string> };
 
 @Component({
   selector: 'app-tarjeta-dashboard',
@@ -45,12 +60,29 @@ export class TarjetaDashboardComponent {
   protected readonly desde = signal('');
   protected readonly hasta = signal('');
   protected readonly empleado = signal('');
-  protected readonly grupo = signal('');
-  protected readonly grupos = GRUPOS;
+  protected readonly seleccion = signal('');
+  protected readonly tarjetas = TARJETAS;
 
   private readonly columnas = computed(() => {
-    const headers = this.view().headers.map((h) => h.trim().toLowerCase());
-    return { id: headers.indexOf('id'), nombre: headers.indexOf('nombre completo'), nombres: headers.indexOf('nombre'), apellido: headers.indexOf('apellido'), fecha: headers.indexOf('fecha'), horario: headers.indexOf('horario') };
+    const h = this.view().headers.map((v) => v.trim().toLowerCase());
+    return {
+      id: h.indexOf('id'), nombre: h.indexOf('nombre completo'),
+      nombres: h.indexOf('nombre'), apellido: h.indexOf('apellido'),
+      fecha: h.indexOf('fecha'), horario: h.indexOf('horario'),
+    };
+  });
+
+  protected readonly empleados = computed(() => {
+    const c = this.columnas();
+    const names = new Map<string, string>();
+    for (const row of this.view().rows) {
+      const id = (row[c.id] ?? '').trim();
+      const name = (row[c.nombre] ?? '').trim() ||
+        [row[c.nombres], row[c.apellido]].filter(Boolean).join(' ').trim();
+      if (id && (!names.has(id) || name)) names.set(id, name);
+    }
+    return [...names].map(([clave, nombre]) => ({ clave, nombre }))
+      .sort((a, b) => a.clave.localeCompare(b.clave, undefined, { numeric: true }));
   });
 
   protected readonly rangoArchivo = computed(() => {
@@ -60,137 +92,112 @@ export class TarjetaDashboardComponent {
     if (!fechas.length) return '';
     const primera = mostrar(fechas[0]);
     const ultima = mostrar(fechas[fechas.length - 1]);
-    return primera === ultima ? primera : `${primera} al ${ultima}`;
+    return primera === ultima ? primera : primera + ' al ' + ultima;
   });
 
-  protected readonly empleados = computed(() => {
-    const { id, nombre, nombres, apellido } = this.columnas();
-    const empleados = new Map<string, string>();
-    for (const row of this.view().rows) {
-      const clave = (row[id] ?? '').trim();
-      const nombreCompleto = (row[nombre] ?? '').trim() ||
-        [row[nombres], row[apellido]].filter(Boolean).join(' ').trim();
-      if (clave && (!empleados.has(clave) || nombreCompleto)) empleados.set(clave, nombreCompleto);
-    }
-    return [...empleados].map(([clave, nombre]) => ({ clave, nombre }))
-      .sort((a, b) => a.clave.localeCompare(b.clave, undefined, { numeric: true }));
-  });
-
-  private inRange(fecha: string, id: string): boolean {
-    const day = fechaIso(fecha);
-    return (!this.empleado() || id === this.empleado()) && !!day &&
+  private inRange(day: string, id: string): boolean {
+    return !!day && (!this.empleado() || id === this.empleado()) &&
       (!this.desde() || day >= this.desde()) && (!this.hasta() || day <= this.hasta());
   }
 
   protected readonly resumen = computed(() => {
-    const byEmployee = new Map<string, { id: string; nombre: string; dias: Set<string>; descansos: Set<string>; obligatorios: Set<string>; vacaciones: Set<string>; counts: Map<string, number>; horas: number }>();
-    const daily = new Map<string, { fecha: string; incidencias: number; vacaciones: number; descansos: number }>();
-    const count = new Map<string, number>();
+    const names = new Map(this.empleados().map((e) => [e.clave, e.nombre]));
+    const metrics = new Map<string, Map<string, Detalle>>();
     const seen = new Set<string>();
-    const getEmployee = (id: string) => {
-      let item = byEmployee.get(id);
-      if (!item) {
-        item = { id, nombre: '', dias: new Set(), descansos: new Set(), obligatorios: new Set(), vacaciones: new Set(), counts: new Map(), horas: 0 };
-        byEmployee.set(id, item);
-      }
-      return item;
+    const add = (metric: string, id: string, day: string, amount = 1) => {
+      if (!id || !this.inRange(day, id) || amount <= 0) return;
+      const people = metrics.get(metric) ?? new Map<string, Detalle>();
+      if (metric === 'empleados' && people.has(id)) return;
+      const person = people.get(id) ?? { id, nombre: names.get(id) ?? '', total: 0, fechas: new Set<string>() };
+      person.total += amount;
+      person.fechas.add(day);
+      people.set(id, person);
+      metrics.set(metric, people);
     };
-    const getDay = (fecha: string) => {
-      const key = fechaIso(fecha);
-      let item = daily.get(key);
-      if (!item) {
-        item = { fecha: key, incidencias: 0, vacaciones: 0, descansos: 0 };
-        daily.set(key, item);
-      }
-      return item;
-    };
-    const cols = this.columnas();
+    const c = this.columnas();
+    const sourceDays = new Set<string>();
     for (const row of this.view().rows) {
-      const id = (row[cols.id] ?? '').trim();
-      const fecha = row[cols.fecha] ?? '';
-      if (!id || !this.inRange(fecha, id)) continue;
-      const day = fechaIso(fecha);
-      const employee = getEmployee(id);
-      if (cols.nombre >= 0 && row[cols.nombre]) employee.nombre = row[cols.nombre];
-      employee.dias.add(day);
-      const schedule = (row[cols.horario] ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
-      if (schedule === 'DESCANSO') {
-        if (!employee.descansos.has(day)) getDay(fecha).descansos++;
-        employee.descansos.add(day);
-      }
-      if (schedule === 'DESCANSO OBLIGATORIO' || schedule === 'DIA DE DESCANSO OBLIGATORIO') {
-        employee.obligatorios.add(day);
-      }
+      const id = (row[c.id] ?? '').trim();
+      const day = fechaIso(row[c.fecha] ?? '');
+      const key = JSON.stringify([id, day]);
+      if (!id || !day || sourceDays.has(key)) continue;
+      sourceDays.add(key);
+      add('empleados', id, day);
+      const schedule = (row[c.horario] ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+      if (schedule === 'DESCANSO') add('descanso', id, day);
+      if (schedule === 'DESCANSO OBLIGATORIO' || schedule === 'DIA DE DESCANSO OBLIGATORIO') add('obligatorio', id, day);
     }
     for (const row of this.incidencias()) {
-      if (!row.id || !this.inRange(row.fecha, row.id)) continue;
-      const key = JSON.stringify([row.id, fechaIso(row.fecha), row.clave]);
+      const day = fechaIso(row.fecha);
+      const key = JSON.stringify([row.id, day, row.clave]);
       if (seen.has(key)) continue;
       seen.add(key);
-      count.set(row.clave, (count.get(row.clave) ?? 0) + 1);
-      const employee = getEmployee(row.id);
-      employee.counts.set(row.clave, (employee.counts.get(row.clave) ?? 0) + 1);
-      getDay(row.fecha).incidencias++;
+      add(row.clave || 'sinClave', row.id, day);
+      add('incidencias', row.id, day);
     }
-    let vacationDays = 0;
+    const vacationDays = new Set<string>();
     for (const row of this.vacaciones()) {
-      if (!this.inRange(row.fecha, row.empleado)) continue;
-      const employee = getEmployee(row.empleado);
       const day = fechaIso(row.fecha);
-      if (employee.vacaciones.has(day)) continue;
-      employee.vacaciones.add(day);
-      vacationDays++;
-      getDay(row.fecha).vacaciones++;
+      const key = JSON.stringify([row.empleado, day]);
+      if (vacationDays.has(key)) continue;
+      vacationDays.add(key);
+      add('vacaciones', row.empleado, day);
     }
-    let hours = 0;
+
+    const extraDays = new Map<string, { id: string; day: string; cents: number }>();
     for (const row of this.extras()) {
-      if (!this.inRange(row.fecha, row.id)) continue;
-      const value = Number(row.cantidad) || 0;
-      getEmployee(row.id).horas += value;
-      hours += value;
+      const day = fechaIso(row.fecha);
+      const cents = Math.round(Number(row.cantidad) * 100);
+      if (!row.id || !day || !Number.isFinite(cents) || cents <= 0) continue;
+      const key = JSON.stringify([row.id, day]);
+      const item = extraDays.get(key) ?? { id: row.id, day, cents: 0 };
+      item.cents += cents;
+      extraDays.set(key, item);
     }
-    const employees = [...byEmployee.values()].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-    const days = [...daily.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
-    const restDays = employees.reduce((sum, e) => sum + e.descansos.size, 0);
-    const mandatoryDays = employees.reduce((sum, e) => sum + e.obligatorios.size, 0);
-    return { count, employees, days, vacationDays, restDays, mandatoryDays, hours, total: seen.size };
-  });
-
-  protected readonly indicadores = computed(() => {
-    const r = this.resumen();
-    const count = (key: string) => r.count.get(key) ?? 0;
-    return [
-      { nombre: 'Empleados', valor: r.employees.length, detalle: 'En el periodo' },
-      { nombre: 'Faltas no justificadas', valor: count('1'), detalle: 'Clave 1' },
-      { nombre: 'Faltas por sanción', valor: count('19'), detalle: 'Clave 19' },
-      { nombre: 'Retardos', valor: count('7'), detalle: 'Clave 7' },
-      { nombre: 'Incapacidades', valor: count('4') + count('5') + count('6'), detalle: 'Claves 4, 5 y 6' },
-      { nombre: 'Días de vacaciones', valor: r.vacationDays, detalle: 'Disfrutadas, sin descanso' },
-      { nombre: 'Días de descanso', valor: r.restDays, detalle: 'Horario DESCANSO' },
-      { nombre: 'Descansos obligatorios', valor: r.mandatoryDays, detalle: 'Horario obligatorio' },
-      { nombre: 'Obligatorios laborados', valor: count('15'), detalle: 'Clave 15' },
-      { nombre: 'Horas extra', valor: Number(r.hours.toFixed(2)), detalle: 'Horas decimales' },
-      { nombre: 'Incidencias', valor: r.total, detalle: 'Claves por empleado y día' },
-      { nombre: 'Sin clave', valor: count(''), detalle: 'Permisos por revisar' },
-    ];
-  });
-
-  protected readonly desglose = computed(() => {
-    const counts = this.resumen().count;
-    const rows: { clave: string; nombre: string; grupo: string; total: number }[] = TIPOS.filter((t) => !this.grupo() || t.grupo === this.grupo())
-      .map((t) => ({ ...t, total: counts.get(t.clave) ?? 0 }));
-    if (!this.grupo() || this.grupo() === 'Otros') {
-      rows.push({ clave: '', nombre: 'Sin clave', grupo: 'Otros', total: counts.get('') ?? 0 });
+    const weekly = new Map<string, number>();
+    for (const item of [...extraDays.values()].sort((a, b) => a.day.localeCompare(b.day))) {
+      const week = semanaDe(item.day);
+      if (!week) continue;
+      const key = JSON.stringify([item.id, week]);
+      const prior = weekly.get(key) ?? 0;
+      const doubles = Math.min(item.cents, Math.max(0, 900 - prior));
+      weekly.set(key, prior + item.cents);
+      add('extra', item.id, item.day, item.cents / 100);
+      add('dobles', item.id, item.day, doubles / 100);
+      add('triples', item.id, item.day, (item.cents - doubles) / 100);
     }
-    const max = Math.max(1, ...rows.map((r) => r.total));
-    return rows.map((r) => ({ ...r, percent: r.total / max * 100 }));
+    return metrics;
   });
 
-  protected readonly maxDia = computed(() => Math.max(1, ...this.resumen().days.map((d) => d.incidencias)));
+  protected readonly indicadores = computed(() => TARJETAS.map((card) => ({
+    ...card,
+    total: card.id === 'empleados' ? (this.resumen().get(card.id)?.size ?? 0) :
+      Math.round([...(this.resumen().get(card.id)?.values() ?? [])].reduce((sum, e) => sum + e.total, 0) * 100) / 100,
+  })));
+
+  protected readonly detalle = computed(() =>
+    [...(this.resumen().get(this.seleccion())?.values() ?? [])]
+      .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id, undefined, { numeric: true })),
+  );
+
+  protected readonly tarjetaActiva = computed(() => TARJETAS.find((card) => card.id === this.seleccion()));
+
+  protected abrir(id: string, panel: HTMLElement): void {
+    this.seleccion.set(id);
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  protected formato(value: number): string {
+    return value.toLocaleString('es-MX', { maximumFractionDigits: 2 });
+  }
+
+  protected fechas(days: Set<string>): string {
+    return [...days].sort().map((day) => day.split('-').reverse().join('/')).join(', ');
+  }
+
   protected reset(): void {
     this.desde.set('');
     this.hasta.set('');
     this.empleado.set('');
-    this.grupo.set('');
   }
 }

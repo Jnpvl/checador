@@ -1,16 +1,13 @@
 <section class="my-6 rounded-2xl border border-line bg-panel p-4 shadow-sm sm:p-6" aria-label="Panel de asistencia e incidencias">
-  <div class="flex flex-wrap items-start justify-between gap-3">
-    <div>
-      <p class="text-xs font-semibold uppercase tracking-widest text-brand-blue">Análisis de la tarjeta</p>
-      <div class="mt-1 flex flex-wrap items-center gap-3">
-        <h2 class="text-2xl font-semibold text-ink">Panel de asistencia e incidencias</h2>
-        @if (rangoArchivo()) {
-          <span class="rounded-full bg-brand-blue/10 px-3 py-1 text-sm font-semibold text-brand-blue">{{ rangoArchivo() }}</span>
-        }
-      </div>
-      <p class="mt-1 text-sm text-ink-soft">Resumen del archivo importado. Los filtros se aplican a todo el panel.</p>
-    </div>
+  <p class="text-xs font-semibold uppercase tracking-widest text-brand-blue">Análisis de la tarjeta</p>
+  <div class="mt-1 flex flex-wrap items-center gap-3">
+    <h2 class="text-2xl font-semibold text-ink">Panel de asistencia e incidencias</h2>
+    @if (rangoArchivo()) {
+      <span class="rounded-full bg-brand-blue/10 px-3 py-1 text-sm font-semibold text-brand-blue">{{ rangoArchivo() }}</span>
+    }
   </div>
+  <p class="mt-1 text-sm text-ink-soft">Selecciona una tarjeta para consultar los empleados y sus cantidades.</p>
+
   <div class="mt-5 grid gap-3 rounded-xl border border-line bg-surface p-3 sm:grid-cols-2 lg:grid-cols-4">
     <label class="flex flex-col gap-1 text-sm font-semibold text-ink">Desde
       <input type="date" class="rounded-md border border-line bg-panel px-3 py-2 font-normal" [value]="desde()" (input)="desde.set($any($event.target).value)" />
@@ -29,84 +26,52 @@
   @if (desde() && hasta() && desde() > hasta()) {
     <p class="mt-3 text-sm text-danger">La fecha inicial debe ser anterior o igual a la final.</p>
   }
-  <div class="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-    @for (item of indicadores(); track item.nombre) {
-      <article class="rounded-xl border border-line bg-surface p-4">
-        <p class="text-sm font-semibold text-ink-soft">{{ item.nombre }}</p>
-        <p class="mt-1 text-3xl font-semibold text-brand-blue">{{ item.valor }}</p>
-        <p class="mt-1 text-xs text-ink-soft">{{ item.detalle }}</p>
-      </article>
+  <div class="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+    @for (item of indicadores(); track item.id) {
+      <button type="button"
+        class="rounded-xl border p-4 text-left transition hover:border-brand-blue focus-visible:outline-2 focus-visible:outline-brand-blue"
+        [class.border-brand-blue]="seleccion() === item.id"
+        [class.bg-brand-blue/10]="seleccion() === item.id"
+        [class.border-line]="seleccion() !== item.id"
+        [class.bg-surface]="seleccion() !== item.id"
+        [attr.aria-pressed]="seleccion() === item.id"
+        (click)="abrir(item.id, detallePanel)">
+        <span class="block text-sm font-semibold text-ink-soft">{{ item.nombre }}</span>
+        <span class="mt-1 block text-3xl font-semibold text-brand-blue">{{ formato(item.total) }}</span>
+        <span class="mt-1 block text-xs text-ink-soft">{{ item.unidad }}</span>
+      </button>
     }
   </div>
-  <div class="mt-6 grid gap-5 xl:grid-cols-2">
-    <section class="min-w-0 rounded-xl border border-line p-4">
+  <p class="mt-4 text-sm text-ink-soft">Las primeras 9 horas extra de cada empleado en la semana de lunes a domingo se cuentan como dobles. El excedente se cuenta como triple.</p>
+  <section #detallePanel class="mt-6 scroll-mt-4 rounded-xl border border-line p-4" aria-live="polite">
+    @if (tarjetaActiva(); as card) {
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-lg font-semibold">Desglose por incidencia</h3>
-        <select aria-label="Grupo de incidencias" class="rounded-md border border-line bg-panel px-2 py-1.5 text-sm" [value]="grupo()" (change)="grupo.set($any($event.target).value)">
-          <option value="">Todos los grupos</option>
-          @for (g of grupos; track g) { <option [value]="g">{{ g }}</option> }
-        </select>
+        <h3 class="text-lg font-semibold">{{ card.nombre }} · Empleados</h3>
+        <button type="button" class="rounded-md border border-line px-3 py-1.5 text-sm text-brand-blue" (click)="seleccion.set('')">Cerrar detalle</button>
       </div>
-      <div class="mt-4 space-y-3">
-        @for (item of desglose(); track item.clave) {
-          <div>
-            <div class="mb-1 flex justify-between gap-3 text-sm">
-              <span class="text-ink">{{ item.clave }} · {{ item.nombre }}</span>
-              <span class="font-semibold text-brand-blue">{{ item.total }}</span>
-            </div>
-            <div class="h-2 overflow-hidden rounded-full bg-surface" aria-hidden="true">
-              <div class="h-full rounded-full bg-brand-blue" [style.width.%]="item.percent"></div>
-            </div>
-          </div>
-        }
+      <p class="mt-1 text-sm text-ink-soft">{{ detalle().length }} empleado(s). Cada empleado aparece una sola vez con su acumulado.</p>
+      <div class="mt-3 max-h-[32rem] overflow-auto rounded-lg border border-line">
+        <table class="w-full border-collapse text-left text-sm">
+          <thead class="sticky top-0 bg-brand-blue text-white"><tr>
+            <th class="px-3 py-2">Clave</th><th class="px-3 py-2">Nombre</th>
+            <th class="px-3 py-2">Cantidad</th><th class="px-3 py-2">Fechas</th>
+          </tr></thead>
+          <tbody>
+            @for (e of detalle(); track e.id) {
+              <tr class="border-b border-line even:bg-surface">
+                <td class="px-3 py-2 font-semibold">{{ e.id }}</td>
+                <td class="px-3 py-2">{{ e.nombre || '—' }}</td>
+                <td class="px-3 py-2 font-semibold text-brand-blue">{{ formato(e.total) }} {{ card.unidad }}</td>
+                <td class="px-3 py-2 text-ink-soft">{{ fechas(e.fechas) }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="4" class="px-3 py-5 text-center text-ink-soft">Sin registros para esta tarjeta y filtros.</td></tr>
+            }
+          </tbody>
+        </table>
       </div>
-    </section>
-    <section class="min-w-0 rounded-xl border border-line p-4">
-      <h3 class="text-lg font-semibold">Actividad por día</h3>
-      <p class="mt-1 text-sm text-ink-soft">Incidencias, días de vacaciones y descansos según los filtros.</p>
-      <div class="mt-4 max-h-[35rem] space-y-3 overflow-auto">
-        @for (day of resumen().days; track day.fecha) {
-          <div class="rounded-lg bg-surface p-3">
-            <div class="flex flex-wrap justify-between gap-2 text-sm">
-              <span class="font-semibold text-ink">{{ day.fecha }}</span>
-              <span class="text-ink-soft">{{ day.incidencias }} incidencias</span>
-            </div>
-            <div class="mt-2 h-2 rounded-full bg-line" aria-hidden="true"><div class="h-full rounded-full bg-brand-blue" [style.width.%]="day.incidencias / maxDia() * 100"></div></div>
-            <p class="mt-2 text-xs text-ink-soft">{{ day.vacaciones }} días de vacaciones · {{ day.descansos }} descansos</p>
-          </div>
-        } @empty {
-          <p class="py-6 text-sm text-ink-soft">No hay datos para estos filtros.</p>
-        }
-      </div>
-    </section>
-  </div>
-  <section class="mt-6 rounded-xl border border-line p-4">
-    <h3 class="text-lg font-semibold">Detalle por empleado</h3>
-    <p class="mt-1 text-sm text-ink-soft">Cada clave se cuenta una vez por empleado y fecha.</p>
-    <div class="mt-3 max-h-[32rem] overflow-auto rounded-lg border border-line">
-      <table class="w-full whitespace-nowrap border-collapse text-left text-sm">
-        <thead class="sticky top-0 bg-brand-blue text-white"><tr>
-          <th class="px-3 py-2">Empleado</th><th class="px-3 py-2">Nombre</th><th class="px-3 py-2">Días</th><th class="px-3 py-2">Faltas</th>
-          <th class="px-3 py-2">Sanciones</th><th class="px-3 py-2">Permiso sin goce</th><th class="px-3 py-2">Permiso con goce</th>
-          <th class="px-3 py-2">Incapacidades</th><th class="px-3 py-2">Retardos</th><th class="px-3 py-2">Vacaciones</th>
-          <th class="px-3 py-2">Descansos</th><th class="px-3 py-2">Obligatorio laborado</th><th class="px-3 py-2">Horas extra</th>
-        </tr></thead>
-        <tbody>
-          @for (e of resumen().employees; track e.id) {
-            <tr class="border-b border-line text-ink even:bg-surface">
-              <td class="px-3 py-2 font-semibold">{{ e.id }}</td><td class="px-3 py-2">{{ e.nombre || '—' }}</td><td class="px-3 py-2">{{ e.dias.size }}</td>
-              <td class="px-3 py-2">{{ e.counts.get('1') || 0 }}</td><td class="px-3 py-2">{{ e.counts.get('19') || 0 }}</td>
-              <td class="px-3 py-2">{{ e.counts.get('2') || 0 }}</td><td class="px-3 py-2">{{ e.counts.get('3') || 0 }}</td>
-              <td class="px-3 py-2">{{ (e.counts.get('4') || 0) + (e.counts.get('5') || 0) + (e.counts.get('6') || 0) }}</td>
-              <td class="px-3 py-2">{{ e.counts.get('7') || 0 }}</td><td class="px-3 py-2">{{ e.vacaciones.size }}</td>
-              <td class="px-3 py-2">{{ e.descansos.size }}</td><td class="px-3 py-2">{{ e.counts.get('15') || 0 }}</td>
-              <td class="px-3 py-2">{{ e.horas.toFixed(2) }}</td>
-            </tr>
-          } @empty {
-            <tr><td colspan="13" class="px-3 py-5 text-center text-ink-soft">Sin empleados para estos filtros.</td></tr>
-          }
-        </tbody>
-      </table>
-    </div>
+    } @else {
+      <p class="text-sm text-ink-soft">Selecciona una tarjeta para ver el detalle por empleado.</p>
+    }
   </section>
 </section>
