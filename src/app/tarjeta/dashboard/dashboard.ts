@@ -13,6 +13,7 @@ const TARJETAS = [
   { id: '7', nombre: 'Retardos', unidad: 'días' },
   { id: '2', nombre: 'Permisos sin goce', unidad: 'días' },
   { id: '3', nombre: 'Permisos con goce', unidad: 'días' },
+  { id: '23', nombre: 'Permiso por paternidad', unidad: 'días' },
   { id: '4', nombre: 'Incapacidad por enfermedad general', unidad: 'días' },
   { id: '5', nombre: 'Incapacidad por riesgo de trabajo', unidad: 'días' },
   { id: '6', nombre: 'Incapacidad por maternidad', unidad: 'días' },

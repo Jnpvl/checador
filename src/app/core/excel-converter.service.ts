@@ -233,6 +233,7 @@ const TARJETA_INCIDENCIA_BASE: ReadonlyArray<TarjetaIncidenciaCatalogEntry> = [
   },
   { clave: '19', nombre: 'Falta por sancion' },
   { clave: '20', nombre: 'Vacaciones trabajadas' },
+  { clave: '23', nombre: 'Permiso por paternidad' },
 ];
 
 export const TARJETA_INCIDENCIA_CATALOG: ReadonlyArray<TarjetaIncidenciaCatalogEntry> =
